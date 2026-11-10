@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     LLM_PRIMARY_PROVIDER: str = "groq"
     LLM_FALLBACK_PROVIDER: str = "gemini"
 
+    GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    GEMINI_MODEL: str = "gemini-1.5-flash"
+    OPENROUTER_MODEL: str = "meta-llama/llama-3.1-8b-instruct:free"
+
+    LLM_TIMEOUT: int = 60
+    LLM_MAX_RETRIES: int = 2
+    LLM_RETRY_DELAY: float = 1.0
+
     API_URL: str = "http://localhost:8000"
     FRONTEND_URL: str = "http://localhost:3000"
     CORS_ORIGINS: str = "http://localhost:3000"

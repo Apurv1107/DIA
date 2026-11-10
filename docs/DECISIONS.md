@@ -8,6 +8,9 @@
 | AD-04 | Backend on Railway, frontend on Vercel | Mandated by V2.0 deployment architecture | Approved |
 | AD-05 | AI provider abstraction with Groq primary, Gemini/OpenRouter fallback | V2.0 requires interchangeable, zero-mandatory-paid-provider AI | Approved |
 | AD-06 | Local SLM inference deferred | V2.0 explicitly defers local inference | Approved |
+| AD-13 | Groq default model: `qwen/qwen3.8-27b` | Selected based on actual availability via Groq models API (not hardcoded assumption) | Approved |
+| AD-14 | JSON schema-based structured output via `response_format: json_object` | Groq and OpenRouter support OpenAI-compatible JSON mode; Gemini uses `responseMimeType: application/json` | Approved |
+| AD-15 | Agent orchestration via single `OrchestrationService` (modular monolith) | V2.0: logical modules coordinated by one service, not separate microservices | Approved |
 | AD-07 | Remote code execution deferred to a future sandbox module | V2.0 excludes execution from MVP; never execute generated code in the API process | Approved |
 | AD-08 | Modular monolith backend (not microservices) | V2.0: one FastAPI app, separated internal modules, future-extractable | Approved |
 | AD-09 | Versioned REST API (`/api/v1/...`) | V2.0 specifies versioned endpoints; V1.0 used unversioned | Approved |

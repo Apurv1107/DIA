@@ -1,0 +1,68 @@
+"""Explanation Generator Agent.
+
+Produces algorithm explanation, step-by-step dry run, correctness reasoning,
+optimization reasoning, real-world applications.
+"""
+
+import json
+import logging
+from typing import Any, Dict
+
+from app.providers.manager import ProviderManager
+from app.providers.base import LLMError
+from app.agents.schemas import ExplanationOutput
+
+logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """You are an expert DSA explanation generator. Given a problem and its solutions,
+produce:
+
+1. Algorithm explanation: Plain-language explanation of how the algorithm works
+2. Step-by-step walkthrough: Numbered steps through the algorithm
+3. Dry run: Walk through with a concrete example input, showing state at each step
+4. Correctness reasoning: Formal argument why the algorithm produces correct results
+5. Optimization reasoning: Why optimizations improve performance over brute force
+6. Real-world applications: Where this algorithm/pattern is used in production engineering
+
+Return valid JSON matching the provided schema."""
+
+
+class ExplanationGenerator:
+    def __init__(self, provider_manager: ProviderManager):
+        self.provider_manager = provider_manager
+
+    async def generate(
+        self,
+        analysis: dict,
+        solutions: list,
+        complexity: dict,
+    ) -> ExplanationOutput:
+        prompt = f"""Problem Analysis:
+{analysis}
+
+Solutions:
+{solutions}
+
+Complexity Analysis:
+{complexity}
+
+Generate a comprehensive explanation for this problem."""
+
+        schema = ExplanationOutput.model_json_schema()
+
+        response = await self.provider_manager.generate_with_fallback(
+            prompt=f"{SYSTEM_PROMPT}\n\n{prompt}",
+            schema=schema,
+            temperature=0.3,
+        )
+
+        try:
+            data = json.loads(response.content)
+        except Exception as e:
+            raise LLMError(
+                f"Failed to parse explanation generator output as JSON: {response.content[:200]}",
+                provider=response.provider,
+                retryable=False,
+            ) from e
+
+        return ExplanationOutput(**data)

@@ -36,15 +36,17 @@
 
 | # | Task | Status |
 |---|------|--------|
-| 2.1 | Implement provider abstraction | Pending |
-| 2.2 | Implement problem analyzer | Pending |
-| 2.3 | Implement pattern detector | Pending |
-| 2.4 | Implement solution generator | Pending |
-| 2.5 | Implement complexity analyzer | Pending |
-| 2.6 | Implement explanation generator | Pending |
-| 2.7 | Persist analysis results | Pending |
+| 2.1 | Implement provider abstraction (Groq, Gemini, OpenRouter) | Complete |
+| 2.2 | Implement problem analyzer | Complete |
+| 2.3 | Implement pattern detector | Complete |
+| 2.4 | Implement solution generator | Complete |
+| 2.5 | Implement complexity analyzer | Complete |
+| 2.6 | Implement explanation generator | Complete |
+| 2.7 | Implement learning recommender | Complete |
+| 2.8 | Implement orchestration service + persist results | Complete |
+| 2.9 | Add /analyze-full API endpoint | Complete |
 
-**Exit criteria:** A problem can be submitted and a structured analysis with multiple solution approaches saved and retrieved.
+**Exit criteria:** A problem can be submitted and a structured analysis with multiple solution approaches saved and retrieved. Live Groq connectivity verified with `qwen/qwen3.8-27b`.
 
 ## Phase 3 — Frontend
 

@@ -1,4 +1,5 @@
-from typing import List, Optional
+import logging
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
@@ -6,6 +7,8 @@ from sqlalchemy import desc
 
 from app.api.deps import DbSession, CurrentUser
 from app.models import Problem, ProblemAnalysis, Solution, LearningRecord, Profile
+from app.providers.manager import ProviderManager
+from app.services.orchestration import OrchestrationService
 from app.schemas import (
     ProblemCreate,
     ProblemUpdate,
@@ -19,6 +22,36 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1")
+
+# ---------------------------------------------------------------------------
+# Orchestration service dependency (initialized in main.py lifespan)
+# ---------------------------------------------------------------------------
+_orchestration_service: Optional[OrchestrationService] = None
+_provider_manager: Optional[ProviderManager] = None
+
+
+def init_orchestration(provider_manager: ProviderManager, orchestration: OrchestrationService):
+    global _orchestration_service, _provider_manager
+    _orchestration_service = orchestration
+    _provider_manager = provider_manager
+
+
+def get_orchestration() -> OrchestrationService:
+    if _orchestration_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Orchestration service not initialized",
+        )
+    return _orchestration_service
+
+
+def get_provider_manager() -> ProviderManager:
+    if _provider_manager is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Provider manager not initialized",
+        )
+    return _provider_manager
 
 
 # ============================================
@@ -184,6 +217,50 @@ def list_analyses(
         .order_by(ProblemAnalysis.created_at.desc())
         .all()
     )
+
+
+@router.post(
+    "/problems/{problem_id}/analyze-full",
+    response_model=Dict[str, Any],
+    status_code=status.HTTP_200_OK,
+)
+async def analyze_problem_full(
+    problem_id: UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+    orchestration: OrchestrationService = Depends(get_orchestration),
+):
+    """Run the full AI analysis pipeline for a problem.
+
+    Steps: Problem Analyzer → Pattern Detector → Solution Generator →
+    Complexity Analyzer → Explanation Generator → Learning Recommender.
+
+    All results are persisted to the database.
+    """
+    # Verify problem ownership
+    problem = (
+        db.query(Problem)
+        .filter(Problem.id == problem_id, Problem.user_id == current_user)
+        .first()
+    )
+    if not problem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
+
+    try:
+        result = await orchestration.analyze_problem(
+            user_id=current_user,
+            problem_id=problem_id,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger = logging.getLogger(__name__)
+        logger.exception("Analysis pipeline failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"AI analysis failed: {str(e)}",
+        )
 
 
 # ============================================
