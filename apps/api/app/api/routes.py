@@ -9,6 +9,7 @@ from app.api.deps import DbSession, CurrentUser
 from app.models import Problem, ProblemAnalysis, Solution, LearningRecord, Profile
 from app.providers.manager import ProviderManager
 from app.services.orchestration import OrchestrationService
+from app.api.auth_routes import router as auth_router
 from app.schemas import (
     ProblemCreate,
     ProblemUpdate,
@@ -22,6 +23,9 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1")
+
+# Include auth routes
+router.include_router(auth_router)
 
 # ---------------------------------------------------------------------------
 # Orchestration service dependency (initialized in main.py lifespan)
@@ -62,12 +66,8 @@ def get_provider_manager() -> ProviderManager:
 async def get_current_user(current_user: CurrentUser, db: DbSession):
     profile = db.query(Profile).filter(Profile.id == current_user).first()
     if not profile:
-        # Auto-create profile on first authenticated request
-        profile = Profile(id=current_user)
-        db.add(profile)
-        db.commit()
-        db.refresh(profile)
-    return {"id": str(profile.id), "email": None, "full_name": profile.full_name}
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return {"id": str(profile.id), "email": profile.email, "full_name": profile.full_name}
 
 
 # ============================================

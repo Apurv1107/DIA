@@ -12,6 +12,17 @@ from app.core.config import settings
 # Ensure all tables exist (idempotent)
 Base.metadata.create_all(engine)
 
+# Add email and password_hash columns to profiles if they don't exist
+db = SessionLocal()
+try:
+    db.execute(text("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email TEXT UNIQUE"))
+    db.execute(text("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT"))
+    db.commit()
+except Exception:
+    db.rollback()
+finally:
+    db.close()
+
 client = TestClient(app)
 
 
@@ -20,9 +31,10 @@ client = TestClient(app)
 # ---------------------------------------------------------------------------
 
 def _make_token(user_id: str) -> str:
-    """Create a JWT for TestClient (dev fallback skips signature verification)."""
+    """Create a JWT for tests using the same secret key as auth module."""
     from jose import jwt
-    return jwt.encode({"sub": user_id}, "dummy-secret", algorithm="HS256")
+    from app.core.config import settings
+    return jwt.encode({"sub": user_id}, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 
 def _auth_headers(user_id: str):
@@ -169,6 +181,16 @@ def test_me_endpoint():
     """Test the /api/v1/me endpoint returns the current user."""
     user_id = str(uuid4())
     headers = _auth_headers(user_id)
+
+    # Create a profile for this user first (since we no longer auto-create)
+    db = SessionLocal()
+    try:
+        profile = Profile(id=user_id, email=f"{user_id}@example.com", password_hash="dummy")
+        db.add(profile)
+        db.commit()
+    finally:
+        db.close()
+
     resp = client.get("/api/v1/me", headers=headers)
     assert resp.status_code == 200, resp.text
     data = resp.json()

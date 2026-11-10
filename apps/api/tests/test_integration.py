@@ -13,7 +13,8 @@ client = TestClient(app)
 
 def _make_token(user_id: str) -> str:
     from jose import jwt
-    return jwt.encode({"sub": user_id}, "dummy-secret", algorithm="HS256")
+    from app.core.config import settings
+    return jwt.encode({"sub": user_id}, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 
 def _auth_headers(user_id: str):

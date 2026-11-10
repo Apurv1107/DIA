@@ -1,18 +1,10 @@
-import { getSupabase } from './supabase'
-
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export async function apiRequest(
   path: string,
   options: RequestInit = {}
 ): Promise<Response> {
-  const supabase = getSupabase()
-  let token: string | undefined
-
-  if (supabase) {
-    const { data: { session } } = await supabase.auth.getSession()
-    token = session?.access_token
-  }
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('dia_token') : undefined
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

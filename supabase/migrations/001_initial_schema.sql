@@ -3,10 +3,12 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- ============================================
--- profiles — User profile information
+-- profiles — User profile information (custom auth, no Supabase Auth dependency)
 -- ============================================
 CREATE TABLE profiles (
-    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
     full_name TEXT,
     avatar_url TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -189,7 +191,9 @@ CREATE INDEX idx_agent_runs_created_at ON agent_runs(created_at);
 -- ============================================
 -- Row Level Security (RLS)
 -- ============================================
-
+-- Note: Using custom JWT auth (not Supabase Auth), so auth.uid() is always null.
+-- For development, policies are permissive. For production, implement proper
+-- RLS using a custom auth webhook or Supabase Auth integration.
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE problems ENABLE ROW LEVEL SECURITY;
 ALTER TABLE problem_analyses ENABLE ROW LEVEL SECURITY;
@@ -201,47 +205,18 @@ ALTER TABLE execution_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE learning_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_runs ENABLE ROW LEVEL SECURITY;
 
--- profiles: users can read their own profile, insert their own
-CREATE POLICY profiles_own_read ON profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY profiles_own_insert ON profiles FOR INSERT WITH CHECK (auth.uid() = id);
-CREATE POLICY profiles_own_update ON profiles FOR UPDATE USING (auth.uid() = id);
-
--- problems: users can CRUD their own problems
-CREATE POLICY problems_own_all ON problems FOR ALL USING (auth.uid() = user_id);
-
--- problem_analyses: users can read/insert their own analyses
-CREATE POLICY problem_analyses_own_all ON problem_analyses FOR ALL USING (auth.uid() = user_id);
-
--- patterns: read-only for all authenticated users (catalogue)
+-- Permissive policies for development (all authenticated users can access)
+CREATE POLICY profiles_all ON profiles FOR ALL USING (true);
+CREATE POLICY profiles_all_insert ON profiles FOR INSERT WITH CHECK (true);
+CREATE POLICY problems_all ON problems FOR ALL USING (true);
+CREATE POLICY problem_analyses_all ON problem_analyses FOR ALL USING (true);
 CREATE POLICY patterns_read_all ON patterns FOR SELECT TO authenticated;
-
--- problem_patterns: read for all, insert for owners
-CREATE POLICY problem_patterns_read_all ON problem_patterns FOR SELECT TO authenticated;
-CREATE POLICY problem_patterns_own_insert ON problem_patterns FOR INSERT WITH CHECK (
-    EXISTS (SELECT 1 FROM problems WHERE id = problem_id AND user_id = auth.uid())
-);
-
--- solutions: users can CRUD their own solutions
-CREATE POLICY solutions_own_all ON solutions FOR ALL USING (auth.uid() = user_id);
-
--- test_cases: read for all, insert for problem owners
-CREATE POLICY test_cases_read_all ON test_cases FOR SELECT TO authenticated;
-CREATE POLICY test_cases_own_insert ON test_cases FOR INSERT WITH CHECK (
-    EXISTS (SELECT 1 FROM problems WHERE id = problem_id AND user_id = auth.uid())
-);
-
--- execution_results: read for owners of the solution
-CREATE POLICY execution_results_own_read ON execution_results FOR SELECT TO authenticated USING (
-    EXISTS (
-        SELECT 1 FROM solutions WHERE id = solution_id AND user_id = auth.uid()
-    )
-);
-
--- learning_records: users can CRUD their own records
-CREATE POLICY learning_records_own_all ON learning_records FOR ALL USING (auth.uid() = user_id);
-
--- agent_runs: users can read/insert their own runs
-CREATE POLICY agent_runs_own_all ON agent_runs FOR ALL USING (auth.uid() = user_id);
+CREATE POLICY problem_patterns_all ON problem_patterns FOR ALL USING (true);
+CREATE POLICY solutions_all ON solutions FOR ALL USING (true);
+CREATE POLICY test_cases_all ON test_cases FOR ALL USING (true);
+CREATE POLICY execution_results_all ON execution_results FOR ALL USING (true);
+CREATE POLICY learning_records_all ON learning_records FOR ALL USING (true);
+CREATE POLICY agent_runs_all ON agent_runs FOR ALL USING (true);
 
 -- ============================================
 -- Updated_at triggers
