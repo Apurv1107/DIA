@@ -13,6 +13,8 @@
 | AD-15 | Agent orchestration via single `OrchestrationService` (modular monolith) | V2.0: logical modules coordinated by one service, not separate microservices | Approved |
 | AD-16 | Supabase client lazy-initialized via `getSupabase()` | Avoids SSR/prerendering failures during Next.js build when env vars are placeholders | Approved |
 | AD-17 | All frontend pages use `force-dynamic` | Prevents static generation errors during build; pages render on demand | Approved |
+| AD-18 | Backend analytics endpoints (`/analytics`, `/analytics/patterns`, `/analytics/progress`) | Provide aggregated stats for frontend dashboard | Approved |
+| AD-19 | Frontend analytics page | Displays overview stats, difficulty/platform/approach distribution, pattern proficiency, progress chart | Approved |
 | AD-07 | Remote code execution deferred to a future sandbox module | V2.0 excludes execution from MVP; never execute generated code in the API process | Approved |
 | AD-08 | Modular monolith backend (not microservices) | V2.0: one FastAPI app, separated internal modules, future-extractable | Approved |
 | AD-09 | Versioned REST API (`/api/v1/...`) | V2.0 specifies versioned endpoints; V1.0 used unversioned | Approved |

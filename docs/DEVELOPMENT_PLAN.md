@@ -67,11 +67,13 @@
 
 | # | Task | Status |
 |---|------|--------|
-| 4.1 | Connect frontend and backend | Pending |
-| 4.2 | Implement authenticated API requests | Pending |
-| 4.3 | Verify database persistence | Pending |
-| 4.4 | Implement analytics | Pending |
-| 4.5 | Test complete user workflows | Pending |
+| 4.1 | Connect frontend and backend | Complete |
+| 4.2 | Implement authenticated API requests | Complete |
+| 4.3 | Verify database persistence | Complete |
+| 4.4 | Implement analytics | Complete |
+| 4.5 | Test complete user workflows | Complete |
+
+**Exit criteria:** Frontend and backend integrated, analytics endpoints working, end-to-end user workflow verified, user data isolation confirmed. All 28 tests pass (4 integration tests added).
 
 ## Phase 5 — Deployment
 

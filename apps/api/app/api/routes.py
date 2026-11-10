@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 
 from app.api.deps import DbSession, CurrentUser
 from app.models import Problem, ProblemAnalysis, Solution, LearningRecord, Profile
@@ -312,6 +312,145 @@ def list_solutions(
         .order_by(Solution.created_at.desc())
         .all()
     )
+
+
+# ============================================
+# Analytics
+# ============================================
+
+@router.get("/analytics", response_model=dict)
+def get_analytics(
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    total_problems = db.query(Problem).filter(Problem.user_id == current_user).count()
+    total_analyses = (
+        db.query(ProblemAnalysis)
+        .filter(ProblemAnalysis.user_id == current_user)
+        .count()
+    )
+    total_solutions = (
+        db.query(Solution)
+        .filter(Solution.user_id == current_user)
+        .count()
+    )
+    ai_solutions = (
+        db.query(Solution)
+        .filter(Solution.user_id == current_user, Solution.is_ai_generated == True)
+        .count()
+    )
+    independent_solutions = (
+        db.query(Solution)
+        .filter(Solution.user_id == current_user, Solution.is_ai_generated == False)
+        .count()
+    )
+
+    # Learning stats
+    total_records = db.query(LearningRecord).filter(LearningRecord.user_id == current_user).count()
+    solved_independently = (
+        db.query(LearningRecord)
+        .filter(LearningRecord.user_id == current_user, LearningRecord.status == "solved_independently")
+        .count()
+    )
+
+    # Problems by difficulty
+    difficulty_rows = (
+        db.query(Problem.difficulty, func.count(Problem.id))
+        .filter(Problem.user_id == current_user)
+        .group_by(Problem.difficulty)
+        .all()
+    )
+    difficulty_distribution = {row[0] or "unknown": row[1] for row in difficulty_rows}
+
+    # Problems by platform
+    platform_rows = (
+        db.query(Problem.platform, func.count(Problem.id))
+        .filter(Problem.user_id == current_user)
+        .group_by(Problem.platform)
+        .all()
+    )
+    platform_distribution = {row[0] or "unknown": row[1] for row in platform_rows}
+
+    # Solutions by approach type
+    approach_rows = (
+        db.query(Solution.approach_type, func.count(Solution.id))
+        .filter(Solution.user_id == current_user)
+        .group_by(Solution.approach_type)
+        .all()
+    )
+    approach_distribution = {row[0]: row[1] for row in approach_rows}
+
+    success_rate = (
+        round((solved_independently / total_records) * 100, 1)
+        if total_records > 0
+        else 0
+    )
+
+    return {
+        "total_problems": total_problems,
+        "total_analyses": total_analyses,
+        "total_solutions": total_solutions,
+        "ai_generated_solutions": ai_solutions,
+        "independent_solutions": independent_solutions,
+        "total_learning_records": total_records,
+        "solved_independently": solved_independently,
+        "success_rate": success_rate,
+        "difficulty_distribution": difficulty_distribution,
+        "platform_distribution": platform_distribution,
+        "approach_distribution": approach_distribution,
+    }
+
+
+@router.get("/analytics/patterns", response_model=dict)
+def get_pattern_analytics(
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    from app.models import Pattern, ProblemPattern
+
+    # Patterns used by user's problems
+    rows = (
+        db.query(Pattern.name, Pattern.category, func.count(ProblemPattern.problem_id))
+        .join(ProblemPattern, Pattern.id == ProblemPattern.pattern_id)
+        .join(Problem, Problem.id == ProblemPattern.problem_id)
+        .filter(Problem.user_id == current_user)
+        .group_by(Pattern.name, Pattern.category)
+        .order_by(func.count(ProblemPattern.problem_id).desc())
+        .all()
+    )
+
+    patterns = [
+        {"name": r[0], "category": r[1], "problem_count": r[2]}
+        for r in rows
+    ]
+
+    return {"patterns": patterns}
+
+
+@router.get("/analytics/progress", response_model=list)
+def get_progress_analytics(
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    # Learning records over time (last 30 days)
+    from datetime import datetime, timedelta
+    from sqlalchemy import func
+
+    thirty_days_ago = datetime.now() - timedelta(days=30)
+
+    rows = (
+        db.query(
+            func.date(LearningRecord.created_at).label("date"),
+            func.count(LearningRecord.id).label("count"),
+        )
+        .filter(LearningRecord.user_id == current_user)
+        .filter(LearningRecord.created_at >= thirty_days_ago)
+        .group_by(func.date(LearningRecord.created_at))
+        .order_by(func.date(LearningRecord.created_at))
+        .all()
+    )
+
+    return [{"date": str(r[0]), "count": r[1]} for r in rows]
 
 
 # ============================================
