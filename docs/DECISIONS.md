@@ -20,6 +20,7 @@
 | AD-22 | Advanced testing: boundary, randomized, differential | Boundary values, randomized inputs within constraints, differential comparison of implementations. Test data never executed in API process. | Approved |
 | AD-23 | Multi-agent collaboration via OrchestrationContext | Shared context between agents, conditional workflows (skip agents), feedback loops (retry on low confidence), agent-to-agent hints. | Approved |
 | AD-24 | Local SLM inference | Skipped — not needed for MVP. Deferred to future architecture evolution. | Approved |
+| AD-25 | Client-side rate limiting on auth forms | 5 attempts per minute per provider (signin/signup). Prevents Supabase free tier rate limit exhaustion during development and production. Error messages show remaining wait time. | Approved |
 | AD-07 | Remote code execution deferred to a future sandbox module | V2.0 excludes execution from MVP; never execute generated code in the API process | Approved |
 | AD-08 | Modular monolith backend (not microservices) | V2.0: one FastAPI app, separated internal modules, future-extractable | Approved |
 | AD-09 | Versioned REST API (`/api/v1/...`) | V2.0 specifies versioned endpoints; V1.0 used unversioned | Approved |

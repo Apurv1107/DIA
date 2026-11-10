@@ -7,22 +7,13 @@ import { useEffect, useState } from 'react'
 
 export default function Home() {
   const { user, signIn, signUp, loading, error } = useAuth()
-  const [authError, setAuthError] = useState<string | null>(null)
 
   const handleSignIn = async () => {
-    setAuthError(null)
-    const { error: err } = await signIn('demo@example.com', 'password123')
-    if (err) {
-      setAuthError(err.message || 'Sign in failed')
-    }
+    await signIn('demo@example.com', 'password123')
   }
 
   const handleSignUp = async () => {
-    setAuthError(null)
-    const { error: err } = await signUp('demo@example.com', 'password123', 'Demo User')
-    if (err) {
-      setAuthError(err.message || 'Sign up failed')
-    }
+    await signUp('demo@example.com', 'password123', 'Demo User')
   }
 
   if (loading) {

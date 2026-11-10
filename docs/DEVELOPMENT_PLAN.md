@@ -76,8 +76,9 @@
 | 4.7 | Platform URL integration (LeetCode / CodeChef) | Complete |
 | 4.8 | Advanced randomized testing (boundary, randomized, differential) | Complete |
 | 4.9 | Multi-agent collaboration (feedback loops, conditional workflows) | Complete |
+| 4.10 | Client-side rate limiting on auth forms | Complete — 5 attempts/minute, prevents Supabase rate limit exhaustion |
 
-**Exit criteria:** Frontend and backend integrated, analytics endpoints working, end-to-end user workflow verified, user data isolation confirmed. All 40 tests pass (40 passed, 2 Docker-dependent skipped).
+**Exit criteria:** Frontend and backend integrated, analytics endpoints working, end-to-end user workflow verified, user data isolation confirmed, auth rate limiting prevents Supabase free tier exhaustion. All 40 tests pass (40 passed, 2 Docker-dependent skipped).
 
 ## Phase 5 — Deployment
 

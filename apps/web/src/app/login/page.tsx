@@ -9,18 +9,18 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
 export default function LoginPage() {
-  const { signIn, loading } = useAuth()
+  const { signIn, loading, error: authError } = useAuth()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [formError, setFormError] = useState('')
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    setError('')
+    setFormError('')
     const { error: err } = await signIn(email, password)
     if (err) {
-      setError(err.message || 'Sign in failed')
+      setFormError(err.message || 'Sign in failed')
     } else {
       router.push('/dashboard')
     }
@@ -51,7 +51,8 @@ export default function LoginPage() {
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
             />
           </div>
-          {error && <p className="text-red-500 text-sm">{error}</p>}
+          {authError && <p className="text-red-500 text-sm">{authError}</p>}
+          {formError && <p className="text-red-500 text-sm">{formError}</p>}
           <Button
             variant="primary"
             onClick={handleSubmit}
