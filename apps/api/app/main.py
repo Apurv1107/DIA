@@ -2,6 +2,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.routes import router as api_router, init_orchestration
+from app.execution.router import router as execution_router
+from app.ingestion.router import router as ingestion_router
+from app.testing.router import router as testing_router
 from app.providers.manager import ProviderManager
 from app.services.orchestration import OrchestrationService
 
@@ -16,6 +19,9 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+app.include_router(execution_router)
+app.include_router(ingestion_router)
+app.include_router(testing_router)
 
 
 @app.on_event("startup")

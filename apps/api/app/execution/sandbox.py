@@ -1,0 +1,368 @@
+"""Secure remote code execution sandbox using Docker containers.
+
+Security requirements (per V2.0):
+- Never execute generated code inside the FastAPI application process.
+- Network isolation: no network access inside container.
+- CPU and memory restrictions.
+- Execution timeouts enforced.
+- Filesystem restrictions: read-only root, temporary working directory only.
+- Non-root execution.
+- Temporary execution environments (container removed after each run).
+
+Supported languages: Python, C++.
+"""
+
+import subprocess
+import uuid
+import os
+import tempfile
+import shutil
+import json
+import logging
+from typing import Optional, Dict, Any
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# Container images
+PYTHON_IMAGE = "python:3.11-slim"
+CPP_IMAGE = "gcc:13-slim"
+
+# Resource limits
+DEFAULT_TIMEOUT = 30  # seconds
+DEFAULT_MEMORY = "128m"  # 128 MB
+DEFAULT_CPUS = "0.5"  # half CPU
+
+
+class ExecutionResult:
+    """Result of code execution in sandbox."""
+    def __init__(
+        self,
+        status: str,
+        stdout: str = "",
+        stderr: str = "",
+        execution_time_ms: Optional[int] = None,
+        memory_usage_kb: Optional[int] = None,
+        exit_code: Optional[int] = None,
+        error: Optional[str] = None,
+    ):
+        self.status = status  # "success", "compilation_error", "runtime_error", "timeout", "sandbox_error"
+        self.stdout = stdout
+        self.stderr = stderr
+        self.execution_time_ms = execution_time_ms
+        self.memory_usage_kb = memory_usage_kb
+        self.exit_code = exit_code
+        self.error = error
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "status": self.status,
+            "stdout": self.stdout,
+            "stderr": self.stderr,
+            "execution_time_ms": self.execution_time_ms,
+            "memory_usage_kb": self.memory_usage_kb,
+            "exit_code": self.exit_code,
+            "error": self.error,
+        }
+
+
+class SandboxError(Exception):
+    """Raised when sandbox infrastructure fails."""
+    pass
+
+
+def _docker_available() -> bool:
+    """Check if Docker daemon is available."""
+    try:
+        result = subprocess.run(
+            ["docker", "info"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return result.returncode == 0
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return False
+
+
+def execute_python(
+    source_code: str,
+    test_input: str = "",
+    timeout: int = DEFAULT_TIMEOUT,
+    memory: str = DEFAULT_MEMORY,
+    cpus: str = DEFAULT_CPUS,
+) -> ExecutionResult:
+    """Execute Python code in an isolated Docker container.
+
+    Security: container has no network, limited CPU/memory, read-only root FS,
+    non-root user, temporary working directory, removed after execution.
+    """
+    if not _docker_available():
+        return ExecutionResult(
+            status="sandbox_error",
+            error="Docker daemon not available",
+        )
+
+    container_name = f"dia-exec-{uuid.uuid4().hex[:12]}"
+    workdir = "/tmp/dia_exec"
+
+    # Write source code to a temp file on host, mount read-only
+    host_tmpdir = tempfile.mkdtemp(prefix="dia_exec_")
+    try:
+        source_path = os.path.join(host_tmpdir, "solution.py")
+        with open(source_path, "w") as f:
+            f.write(source_code)
+
+        input_path = os.path.join(host_tmpdir, "input.txt")
+        with open(input_path, "w") as f:
+            f.write(test_input)
+
+        # Build docker run command with security restrictions
+        cmd = [
+            "docker", "run",
+            "--rm",
+            "--name", container_name,
+            "--memory", memory,
+            "--cpus", cpus,
+            "--pids-limit", "50",
+            "--read-only",
+            "--tmpfs", f"{workdir}:noexec,nosuid,size=10m",
+            "--tmpfs", "/tmp:noexec,nosuid,size=10m",
+            "--network", "none",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true",
+            "--user", "65534:65534",  # nobody
+            "-v", f"{source_path}:{workdir}/solution.py:ro",
+            "-v", f"{input_path}:{workdir}/input.txt:ro",
+            "-w", workdir,
+            PYTHON_IMAGE,
+            "python", "solution.py",
+        ]
+
+        # Redirect stdin from input file
+        with open(input_path, "r") as stdin_file:
+            start = __import__("time").time()
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    stdin=stdin_file,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                elapsed_ms = int((__import__("time").time() - start) * 1000)
+            except subprocess.TimeoutExpired:
+                # Attempt to kill the container
+                subprocess.run(
+                    ["docker", "kill", container_name],
+                    capture_output=True,
+                    timeout=5,
+                )
+                return ExecutionResult(
+                    status="timeout",
+                    error=f"Execution exceeded {timeout}s timeout",
+                    execution_time_ms=timeout * 1000,
+                )
+
+        return ExecutionResult(
+            status="success" if proc.returncode == 0 else "runtime_error",
+            stdout=proc.stdout,
+            stderr=proc.stderr,
+            execution_time_ms=elapsed_ms,
+            exit_code=proc.returncode,
+        )
+
+    except SandboxError:
+        raise
+    except Exception as e:
+        logger.exception("Python sandbox execution failed")
+        return ExecutionResult(
+            status="sandbox_error",
+            error=str(e),
+        )
+    finally:
+        # Cleanup host temp dir
+        shutil.rmtree(host_tmpdir, ignore_errors=True)
+        # Ensure container is removed
+        subprocess.run(
+            ["docker", "rm", "-f", container_name],
+            capture_output=True,
+            timeout=5,
+        )
+
+
+def execute_cpp(
+    source_code: str,
+    test_input: str = "",
+    timeout: int = DEFAULT_TIMEOUT,
+    memory: str = DEFAULT_MEMORY,
+    cpus: str = DEFAULT_CPUS,
+) -> ExecutionResult:
+    """Compile and execute C++ code in an isolated Docker container.
+
+    Compilation and execution happen in separate restricted containers.
+    """
+    if not _docker_available():
+        return ExecutionResult(
+            status="sandbox_error",
+            error="Docker daemon not available",
+        )
+
+    container_name = f"dia-exec-{uuid.uuid4().hex[:12]}"
+    workdir = "/tmp/dia_exec"
+
+    host_tmpdir = tempfile.mkdtemp(prefix="dia_exec_")
+    try:
+        source_path = os.path.join(host_tmpdir, "solution.cpp")
+        with open(source_path, "w") as f:
+            f.write(source_code)
+
+        input_path = os.path.join(host_tmpdir, "input.txt")
+        with open(input_path, "w") as f:
+            f.write(test_input)
+
+        binary_name = "solution"
+
+        # Step 1: Compile
+        compile_cmd = [
+            "docker", "run",
+            "--rm",
+            "--name", f"{container_name}-compile",
+            "--memory", memory,
+            "--cpus", cpus,
+            "--pids-limit", "50",
+            "--read-only",
+            "--tmpfs", f"{workdir}:noexec,nosuid,size=10m",
+            "--network", "none",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true",
+            "--user", "65534:65534",
+            "-v", f"{source_path}:{workdir}/solution.cpp:ro",
+            "-v", f"{host_tmpdir}:{workdir}/out:rw",
+            "-w", workdir,
+            CPP_IMAGE,
+            "g++", "-O2", "-o", f"/tmp/dia_exec/out/{binary_name}", "solution.cpp",
+        ]
+
+        try:
+            compile_proc = subprocess.run(
+                compile_cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            subprocess.run(
+                ["docker", "kill", f"{container_name}-compile"],
+                capture_output=True,
+                timeout=5,
+            )
+            return ExecutionResult(
+                status="timeout",
+                error=f"Compilation exceeded {timeout}s timeout",
+                execution_time_ms=timeout * 1000,
+            )
+
+        if compile_proc.returncode != 0:
+            return ExecutionResult(
+                status="compilation_error",
+                stderr=compile_proc.stderr,
+                exit_code=compile_proc.returncode,
+            )
+
+        # Step 2: Execute compiled binary
+        exec_cmd = [
+            "docker", "run",
+            "--rm",
+            "--name", container_name,
+            "--memory", memory,
+            "--cpus", cpus,
+            "--pids-limit", "50",
+            "--read-only",
+            "--tmpfs", f"{workdir}:noexec,nosuid,size=10m",
+            "--network", "none",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true",
+            "--user", "65534:65534",
+            "-v", f"{host_tmpdir}:{workdir}:ro",
+            "-w", workdir,
+            f"./{binary_name}",
+        ]
+
+        with open(input_path, "r") as stdin_file:
+            start = __import__("time").time()
+            try:
+                proc = subprocess.run(
+                    exec_cmd,
+                    stdin=stdin_file,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                elapsed_ms = int((__import__("time").time() - start) * 1000)
+            except subprocess.TimeoutExpired:
+                subprocess.run(
+                    ["docker", "kill", container_name],
+                    capture_output=True,
+                    timeout=5,
+                )
+                return ExecutionResult(
+                    status="timeout",
+                    error=f"Execution exceeded {timeout}s timeout",
+                    execution_time_ms=timeout * 1000,
+                )
+
+        return ExecutionResult(
+            status="success" if proc.returncode == 0 else "runtime_error",
+            stdout=proc.stdout,
+            stderr=proc.stderr,
+            execution_time_ms=elapsed_ms,
+            exit_code=proc.returncode,
+        )
+
+    except Exception as e:
+        logger.exception("C++ sandbox execution failed")
+        return ExecutionResult(
+            status="sandbox_error",
+            error=str(e),
+        )
+    finally:
+        shutil.rmtree(host_tmpdir, ignore_errors=True)
+        subprocess.run(
+            ["docker", "rm", "-f", container_name, f"{container_name}-compile"],
+            capture_output=True,
+            timeout=5,
+        )
+
+
+def execute_code(
+    source_code: str,
+    language: str,
+    test_input: str = "",
+    timeout: int = DEFAULT_TIMEOUT,
+    memory: str = DEFAULT_MEMORY,
+    cpus: str = DEFAULT_CPUS,
+) -> ExecutionResult:
+    """Execute source code in the sandbox.
+
+    Args:
+        source_code: The source code to execute.
+        language: "python" or "cpp".
+        test_input: Input to feed to the program via stdin.
+        timeout: Execution timeout in seconds.
+        memory: Memory limit (e.g., "128m").
+        cpus: CPU limit (e.g., "0.5").
+
+    Returns:
+        ExecutionResult with status, output, and metadata.
+    """
+    language = language.lower()
+    if language == "python":
+        return execute_python(source_code, test_input, timeout, memory, cpus)
+    elif language == "cpp":
+        return execute_cpp(source_code, test_input, timeout, memory, cpus)
+    else:
+        return ExecutionResult(
+            status="sandbox_error",
+            error=f"Unsupported language: {language}",
+        )

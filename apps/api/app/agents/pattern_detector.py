@@ -5,11 +5,12 @@ Identifies primary DSA pattern, secondary patterns, candidate algorithms, releva
 
 import json
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from app.providers.manager import ProviderManager
 from app.providers.base import LLMError
 from app.agents.schemas import PatternDetectionOutput
+from app.services.context import OrchestrationContext
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +33,22 @@ class PatternDetector:
     async def detect(
         self,
         analysis: dict,
+        context: Optional[OrchestrationContext] = None,
     ) -> PatternDetectionOutput:
         prompt = f"""Problem Analysis:
 {analysis}
 
 Identify the DSA patterns, algorithms, and data structures for this problem."""
+
+        # Incorporate hints from context
+        if context and context.hints:
+            hint_parts = []
+            if "focus_areas" in context.hints:
+                hint_parts.append(f"Problem observations: {context.hints['focus_areas']}")
+            if "difficulty_hint" in context.hints:
+                hint_parts.append(f"Assessed difficulty: {context.hints['difficulty_hint']}")
+            if hint_parts:
+                prompt += "\n\nAdditional context from Problem Analyzer:\n" + "\n".join(hint_parts)
 
         schema = PatternDetectionOutput.model_json_schema()
 

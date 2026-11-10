@@ -4,11 +4,12 @@ Understands problem statement, constraints, input/output, edge cases, requiremen
 """
 
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from app.providers.manager import ProviderManager
 from app.providers.base import LLMError
 from app.agents.schemas import ProblemAnalysisOutput
+from app.services.context import OrchestrationContext
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ class ProblemAnalyzer:
         constraints: list,
         examples: list,
         platform: str | None = None,
+        context: Optional[OrchestrationContext] = None,
     ) -> ProblemAnalysisOutput:
         prompt = f"""Problem Title: {problem_title}
 Platform: {platform or "Unknown"}
@@ -47,6 +49,16 @@ Constraints: {constraints}
 Examples: {examples}
 
 Analyze this problem and extract all required fields."""
+
+        # Incorporate hints from context if available
+        if context and context.hints:
+            hint_parts = []
+            if "focus_areas" in context.hints:
+                hint_parts.append(f"Focus areas: {context.hints['focus_areas']}")
+            if "difficulty_hint" in context.hints:
+                hint_parts.append(f"Expected difficulty: {context.hints['difficulty_hint']}")
+            if hint_parts:
+                prompt += "\n\nAdditional context:\n" + "\n".join(hint_parts)
 
         schema = ProblemAnalysisOutput.model_json_schema()
 

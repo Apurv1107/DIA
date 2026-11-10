@@ -15,6 +15,11 @@
 | AD-17 | All frontend pages use `force-dynamic` | Prevents static generation errors during build; pages render on demand | Approved |
 | AD-18 | Backend analytics endpoints (`/analytics`, `/analytics/patterns`, `/analytics/progress`) | Provide aggregated stats for frontend dashboard | Approved |
 | AD-19 | Frontend analytics page | Displays overview stats, difficulty/platform/approach distribution, pattern proficiency, progress chart | Approved |
+| AD-20 | Remote code execution sandbox via Docker CLI | Docker containers with network isolation, CPU/memory limits, read-only FS, non-root user, temp dirs. Never executes inside FastAPI process. | Approved |
+| AD-21 | Platform URL ingestion via public page fetch | LeetCode (GraphQL) and CodeChef (HTML parsing). Manual import remains fallback. Respects platform ToS — public data only. | Approved |
+| AD-22 | Advanced testing: boundary, randomized, differential | Boundary values, randomized inputs within constraints, differential comparison of implementations. Test data never executed in API process. | Approved |
+| AD-23 | Multi-agent collaboration via OrchestrationContext | Shared context between agents, conditional workflows (skip agents), feedback loops (retry on low confidence), agent-to-agent hints. | Approved |
+| AD-24 | Local SLM inference | Skipped — not needed for MVP. Deferred to future architecture evolution. | Approved |
 | AD-07 | Remote code execution deferred to a future sandbox module | V2.0 excludes execution from MVP; never execute generated code in the API process | Approved |
 | AD-08 | Modular monolith backend (not microservices) | V2.0: one FastAPI app, separated internal modules, future-extractable | Approved |
 | AD-09 | Versioned REST API (`/api/v1/...`) | V2.0 specifies versioned endpoints; V1.0 used unversioned | Approved |

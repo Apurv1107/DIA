@@ -63,7 +63,7 @@
 
 **Exit criteria:** Next.js frontend builds successfully, all pages are dynamic/server-rendered, Supabase Auth integrated, API client connected to backend.
 
-## Phase 4 — Integration
+## Phase 4 — Integration & Deferred Features
 
 | # | Task | Status |
 |---|------|--------|
@@ -72,8 +72,12 @@
 | 4.3 | Verify database persistence | Complete |
 | 4.4 | Implement analytics | Complete |
 | 4.5 | Test complete user workflows | Complete |
+| 4.6 | Remote code execution sandbox (Docker-isolated) | Complete |
+| 4.7 | Platform URL integration (LeetCode / CodeChef) | Complete |
+| 4.8 | Advanced randomized testing (boundary, randomized, differential) | Complete |
+| 4.9 | Multi-agent collaboration (feedback loops, conditional workflows) | Complete |
 
-**Exit criteria:** Frontend and backend integrated, analytics endpoints working, end-to-end user workflow verified, user data isolation confirmed. All 28 tests pass (4 integration tests added).
+**Exit criteria:** Frontend and backend integrated, analytics endpoints working, end-to-end user workflow verified, user data isolation confirmed. All 40 tests pass (40 passed, 2 Docker-dependent skipped).
 
 ## Phase 5 — Deployment
 

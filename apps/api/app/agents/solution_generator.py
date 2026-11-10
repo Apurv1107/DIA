@@ -5,11 +5,12 @@ Generates brute-force, optimized, and optimal approaches with Python and C++ imp
 
 import json
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional, List
 
 from app.providers.manager import ProviderManager
 from app.providers.base import LLMError
 from app.agents.schemas import SolutionGenerationOutput
+from app.services.context import OrchestrationContext
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class SolutionGenerator:
         self,
         analysis: dict,
         pattern_detection: dict,
+        context: Optional[OrchestrationContext] = None,
     ) -> SolutionGenerationOutput:
         prompt = f"""Problem Analysis:
 {analysis}
@@ -51,6 +53,20 @@ Pattern Detection:
 {pattern_detection}
 
 Generate solution approaches for this problem."""
+
+        # Incorporate hints from context
+        if context and context.hints:
+            hint_parts = []
+            if "primary_pattern" in context.hints:
+                hint_parts.append(f"Primary pattern: {context.hints['primary_pattern']}")
+            if "secondary_patterns" in context.hints:
+                hint_parts.append(f"Secondary patterns: {context.hints['secondary_patterns']}")
+            if "candidate_algorithms" in context.hints:
+                hint_parts.append(f"Candidate algorithms: {context.hints['candidate_algorithms']}")
+            if "data_structures" in context.hints:
+                hint_parts.append(f"Data structures: {context.hints['data_structures']}")
+            if hint_parts:
+                prompt += "\n\nAdditional context from Pattern Detector:\n" + "\n".join(hint_parts)
 
         schema = SolutionGenerationOutput.model_json_schema()
 

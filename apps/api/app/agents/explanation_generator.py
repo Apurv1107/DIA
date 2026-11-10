@@ -6,11 +6,12 @@ optimization reasoning, real-world applications.
 
 import json
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional, List
 
 from app.providers.manager import ProviderManager
 from app.providers.base import LLMError
 from app.agents.schemas import ExplanationOutput
+from app.services.context import OrchestrationContext
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ class ExplanationGenerator:
         analysis: dict,
         solutions: list,
         complexity: dict,
+        context: Optional[OrchestrationContext] = None,
     ) -> ExplanationOutput:
         prompt = f"""Problem Analysis:
 {analysis}
@@ -47,6 +49,13 @@ Complexity Analysis:
 {complexity}
 
 Generate a comprehensive explanation for this problem."""
+
+        if context and context.hints:
+            hint_parts = []
+            if "key_concepts" in context.hints:
+                hint_parts.append(f"Real-world context: {context.hints['key_concepts']}")
+            if hint_parts:
+                prompt += "\n\nAdditional context:\n" + "\n".join(hint_parts)
 
         schema = ExplanationOutput.model_json_schema()
 
