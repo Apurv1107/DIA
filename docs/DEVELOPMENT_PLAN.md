@@ -52,13 +52,16 @@
 
 | # | Task | Status |
 |---|------|--------|
-| 3.1 | Initialize Next.js | Pending |
-| 3.2 | Implement authentication | Pending |
-| 3.3 | Build dashboard | Pending |
-| 3.4 | Build problem explorer | Pending |
-| 3.5 | Build problem analysis interface | Pending |
-| 3.6 | Build solution comparison | Pending |
-| 3.7 | Build learning tracker | Pending |
+| 3.1 | Initialize Next.js + TypeScript + Tailwind | Complete |
+| 3.2 | Implement authentication (Supabase Auth) | Complete |
+| 3.3 | Build dashboard | Complete |
+| 3.4 | Build problem explorer | Complete |
+| 3.5 | Build problem analysis interface | Complete |
+| 3.6 | Build solution comparison | Complete |
+| 3.7 | Build learning tracker | Complete |
+| 3.8 | Next.js production build validated | Complete |
+
+**Exit criteria:** Next.js frontend builds successfully, all pages are dynamic/server-rendered, Supabase Auth integrated, API client connected to backend.
 
 ## Phase 4 — Integration
 

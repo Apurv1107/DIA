@@ -31,3 +31,4 @@ Thumbs.db
 
 # Misc
 *.env
+.env.production
