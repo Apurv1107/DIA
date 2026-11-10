@@ -1,0 +1,8 @@
+from typing import Annotated
+from fastapi import Depends
+from sqlalchemy.orm import Session
+from app.database.session import get_db
+from app.core.security import verify_token
+
+DbSession = Annotated[Session, Depends(get_db)]
+CurrentUser = Annotated[str, Depends(verify_token)]

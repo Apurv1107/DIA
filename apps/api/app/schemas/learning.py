@@ -1,0 +1,29 @@
+from pydantic import BaseModel, Field
+from typing import Optional
+from datetime import datetime
+from uuid import UUID
+
+
+class LearningRecordBase(BaseModel):
+    problem_id: UUID
+    status: str = Field(default="not_attempted")
+    independent_attempt: bool = False
+    hint_count: int = Field(default=0, ge=0)
+    user_notes: Optional[str] = None
+    confidence_rating: Optional[int] = Field(None, ge=1, le=5)
+    last_attempted_at: Optional[datetime] = None
+    next_revision_at: Optional[datetime] = None
+
+
+class LearningRecordCreate(LearningRecordBase):
+    pass
+
+
+class LearningRecordResponse(LearningRecordBase):
+    id: UUID
+    user_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
