@@ -1,0 +1,26 @@
+# Architectural Decisions Log
+
+| # | Decision | Rationale | Status |
+|---|----------|-----------|--------|
+| AD-01 | Treat **DIA V2.0.md** as the authoritative architecture baseline | V2.0 supersedes V1.0; V1.0 is preserved for reference only | Approved |
+| AD-02 | Monorepo with `apps/api/` (FastAPI) and `apps/web/` (Next.js) | Matches V2.0 target structure; clear frontend/backend separation | Approved |
+| AD-03 | Supabase PostgreSQL + Supabase Auth + RLS | Mandated by V2.0; provides auth, persistence, and row-level security | Approved |
+| AD-04 | Backend on Railway, frontend on Vercel | Mandated by V2.0 deployment architecture | Approved |
+| AD-05 | AI provider abstraction with Groq primary, Gemini/OpenRouter fallback | V2.0 requires interchangeable, zero-mandatory-paid-provider AI | Approved |
+| AD-06 | Local SLM inference deferred | V2.0 explicitly defers local inference | Approved |
+| AD-07 | Remote code execution deferred to a future sandbox module | V2.0 excludes execution from MVP; never execute generated code in the API process | Approved |
+| AD-08 | Modular monolith backend (not microservices) | V2.0: one FastAPI app, separated internal modules, future-extractable | Approved |
+| AD-09 | Versioned REST API (`/api/v1/...`) | V2.0 specifies versioned endpoints; V1.0 used unversioned | Approved |
+| AD-10 | SQL migrations via Supabase migrations (not Alembic) | V2.0 specifies Supabase migrations; V1.0 mentioned Alembic | Approved |
+| AD-11 | No production credentials committed | `.env.example` used; real values injected at deploy time | Approved |
+| AD-12 | Auth JWT verified on backend; service-role key never in frontend | V2.0 security requirement | Approved |
+
+## Justified Deviations from V2.0
+
+None recorded at Phase 0.
+
+## Pending Decisions
+
+- Exact Groq model ID (pending API availability verification)
+- Exact Gemini/OpenRouter fallback model IDs
+- Supabase project reference ID
