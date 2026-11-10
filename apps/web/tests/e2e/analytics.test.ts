@@ -1,0 +1,26 @@
+import { test, expect } from '@playwright/test';
+
+test.describe('Analytics', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/login');
+    await page.fill('input[type="email"]', 'demo@example.com');
+    await page.fill('input[type="password"]', 'password123');
+    await page.click('button[type="submit"]');
+    await page.waitForURL('**/dashboard', { timeout: 10000 });
+  });
+
+  test('should load analytics page', async ({ page }) => {
+    await page.goto('/analytics');
+    await expect(page.locator('h1')).toContainText('Analytics');
+    await expect(page.locator('text=Total Problems')).toBeVisible();
+    await expect(page.locator('text=AI Analyses')).toBeVisible();
+    await expect(page.locator('text=Total Solutions')).toBeVisible();
+    await expect(page.locator('text=Success Rate')).toBeVisible();
+  });
+
+  test('should navigate back to dashboard from analytics', async ({ page }) => {
+    await page.goto('/analytics');
+    await page.click('text=Back to Dashboard');
+    await expect(page.locator('h1')).toContainText('Dashboard');
+  });
+});

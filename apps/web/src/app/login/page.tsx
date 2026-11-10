@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
+import { Button } from '@/components/Button'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
@@ -19,7 +20,7 @@ export default function LoginPage() {
     setError('')
     const { error: err } = await signIn(email, password)
     if (err) {
-      setError(err.message)
+      setError(err.message || 'Sign in failed')
     } else {
       router.push('/dashboard')
     }
@@ -51,13 +52,14 @@ export default function LoginPage() {
             />
           </div>
           {error && <p className="text-red-500 text-sm">{error}</p>}
-          <button
-            type="submit"
+          <Button
+            variant="primary"
+            onClick={handleSubmit}
             disabled={loading}
-            className="w-full btn btn-primary py-2"
+            className="w-full"
           >
             {loading ? 'Signing in...' : 'Sign in'}
-          </button>
+          </Button>
         </form>
         <p className="mt-6 text-center text-sm text-gray-600">
           Don't have an account?{' '}

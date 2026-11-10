@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
+import { Button } from '@/components/Button'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
@@ -61,14 +62,14 @@ export default function RegisterPage() {
             />
           </div>
           {error && <p className="text-red-500 text-sm">{error}</p>}
-
-          <button
-            type="submit"
+          <Button
+            variant="primary"
+            onClick={handleSubmit}
             disabled={loading}
-            className="w-full btn btn-primary py-2"
+            className="w-full"
           >
             {loading ? 'Creating account...' : 'Create account'}
-          </button>
+          </Button>
         </form>
         <p className="mt-6 text-center text-sm text-gray-600">
           Already have an account?{' '}

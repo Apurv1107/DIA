@@ -1,11 +1,29 @@
 'use client'
 
 import { useAuth } from '@/hooks/useAuth'
+import { Button } from '@/components/Button'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
 export default function Home() {
-  const { user, signIn, signUp, loading } = useAuth()
+  const { user, signIn, signUp, loading, error } = useAuth()
+  const [authError, setAuthError] = useState<string | null>(null)
+
+  const handleSignIn = async () => {
+    setAuthError(null)
+    const { error: err } = await signIn('demo@example.com', 'password123')
+    if (err) {
+      setAuthError(err.message || 'Sign in failed')
+    }
+  }
+
+  const handleSignUp = async () => {
+    setAuthError(null)
+    const { error: err } = await signUp('demo@example.com', 'password123', 'Demo User')
+    if (err) {
+      setAuthError(err.message || 'Sign up failed')
+    }
+  }
 
   if (loading) {
     return (
@@ -24,19 +42,19 @@ export default function Home() {
             <p className="text-gray-600">DSA Intelligence Agent</p>
           </div>
 
-          <div className="space-y-4">
-            <button
-              onClick={() => signIn('demo@example.com', 'password123')}
-              className="w-full btn btn-primary btn-lg"
-            >
+          {authError && (
+            <div className="mb-4 p-3 bg-red-50 text-red-700 rounded border border-red-100 text-sm">
+              {authError}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <Button variant="primary" onClick={handleSignIn} className="w-full">
               Sign in
-            </button>
-            <button
-              onClick={() => signUp('demo@example.com', 'password123', 'Demo User')}
-              className="w-full btn btn-outline"
-            >
+            </Button>
+            <Button variant="outline" onClick={handleSignUp} className="w-full">
               Create account
-            </button>
+            </Button>
           </div>
 
           <p className="mt-6 text-center text-sm text-gray-500">
@@ -53,14 +71,18 @@ export default function Home() {
         <div className="max-w-7xl mx-auto flex justify-between items-center">
           <Link href="/" className="text-2xl font-bold">DIA</Link>
           <div className="space-x-4">
-            <Link href="/dashboard" className="hover:text-blue-200">Dashboard</Link>
-            <Link href="/problems" className="hover:text-blue-200">Problems</Link>
-            <button
-              onClick={() => signIn('demo@example.com', 'password123')}
-              className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded"
-            >
+            <Link href="/dashboard" className="hover:text-blue-200">
+              Dashboard
+            </Link>
+            <Link href="/problems" className="hover:text-blue-200">
+              Problems
+            </Link>
+            <Button variant="ghost" onClick={async () => {
+              const { error } = await signIn('demo@example.com', 'password123')
+              if (error) console.error(error)
+            }}>
               Sign Out
-            </button>
+            </Button>
           </div>
         </div>
       </nav>
@@ -71,17 +93,23 @@ export default function Home() {
           <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
             <h3 className="text-lg font-semibold mb-2">Get Started</h3>
             <p className="text-gray-600 mb-4">Import a DSA problem to begin analysis.</p>
-            <Link href="/problems/new" className="btn btn-primary">Import Problem</Link>
+            <Button variant="primary" href="/problems/new">
+              Import Problem
+            </Button>
           </div>
           <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
             <h3 className="text-lg font-semibold mb-2">Explore Problems</h3>
             <p className="text-gray-600 mb-4">Browse your imported problems and analyses.</p>
-            <Link href="/problems" className="btn btn-primary">View Problems</Link>
+            <Button variant="primary" href="/problems">
+              View Problems
+            </Button>
           </div>
           <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
             <h3 className="text-lg font-semibold mb-2">Track Progress</h3>
             <p className="text-gray-600 mb-4">Monitor your DSA learning journey.</p>
-            <Link href="/dashboard" className="btn btn-primary">View Dashboard</Link>
+            <Button variant="primary" href="/dashboard">
+              View Dashboard
+            </Button>
           </div>
         </div>
       </div>

@@ -7,11 +7,13 @@ import { User } from '@/types'
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const supabase = getSupabase()
     if (!supabase) {
       setLoading(false)
+      setError('Supabase not configured')
       return
     }
 
@@ -31,20 +33,36 @@ export function useAuth() {
   }, [])
 
   const signUp = useCallback(async (email: string, password: string, fullName?: string) => {
+    setError(null)
     const supabase = getSupabase()
-    if (!supabase) return { error: new Error('Supabase not configured') }
+    if (!supabase) {
+      const err = new Error('Supabase not configured')
+      setError(err.message)
+      return { error: err }
+    }
     const { error } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { full_name: fullName } },
     })
+    if (error) {
+      setError(error.message)
+    }
     return { error }
   }, [])
 
   const signIn = useCallback(async (email: string, password: string) => {
+    setError(null)
     const supabase = getSupabase()
-    if (!supabase) return { error: new Error('Supabase not configured') }
+    if (!supabase) {
+      const err = new Error('Supabase not configured')
+      setError(err.message)
+      return { error: err }
+    }
     const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) {
+      setError(error.message)
+    }
     return { error }
   }, [])
 
@@ -53,7 +71,8 @@ export function useAuth() {
     if (!supabase) return
     await supabase.auth.signOut()
     setUser(null)
+    setError(null)
   }, [])
 
-  return { user, loading, signUp, signIn, signOut }
+  return { user, loading, error, signUp, signIn, signOut }
 }
