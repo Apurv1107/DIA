@@ -8,7 +8,7 @@ export function Button({
   variant = 'primary',
   size = 'md',
   disabled = false,
-  asChild = false,
+  href,
   ...props
 }: {
   children: React.ReactNode
@@ -16,7 +16,7 @@ export function Button({
   variant?: 'primary' | 'outline' | 'ghost'
   size?: 'sm' | 'md' | 'lg'
   disabled?: boolean
-  asChild?: boolean
+  href?: string
   [key: string]: unknown
 }) {
   const base = 'rounded-md font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none'
@@ -31,23 +31,25 @@ export function Button({
     lg: 'px-6 py-3 text-base',
   }
 
-  const Comp: any = asChild ? Link : 'button'
-
-  if (asChild) {
+  if (href) {
     return (
-      <Comp className={`${base} ${variants[variant]} ${sizes[size]} ${className}`} {...props}>
+      <Link
+        href={href}
+        className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
+        {...props}
+      >
         {children}
-      </Comp>
+      </Link>
     )
   }
 
   return (
-    <Comp
+    <button
       className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
       disabled={disabled}
       {...props}
     >
       {children}
-    </Comp>
+    </button>
   )
 }

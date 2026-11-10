@@ -38,8 +38,8 @@ export default function ProblemsPage() {
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Problem Explorer</h1>
-          <Button variant="primary" asChild>
-            <a href="/problems/new">Import Problem</a>
+          <Button variant="primary" href="/problems/new">
+            Import Problem
           </Button>
         </div>
 
@@ -94,10 +94,10 @@ export default function ProblemsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        asChild
+                        href={`/problems/${p.id}`}
                         className="mr-2"
                       >
-                        <a href={`/problems/${p.id}`}>View</a>
+                        View
                       </Button>
                       <Button variant="ghost" size="sm">
                         Analyze

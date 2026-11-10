@@ -80,7 +80,7 @@ export default function ProblemDetailPage() {
             </div>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => router.push('/problems')}>
+            <Button variant="outline" href="/problems">
               Back
             </Button>
             <Button

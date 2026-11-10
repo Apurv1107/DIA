@@ -71,8 +71,8 @@ export default function Dashboard() {
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-          <Button variant="primary" asChild>
-            <a href="/problems/new">Import Problem</a>
+          <Button variant="primary" href="/problems/new">
+            Import Problem
           </Button>
         </div>
 

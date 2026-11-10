@@ -69,7 +69,7 @@ export default function AnalyzePage() {
       <div className="max-w-5xl mx-auto px-6 py-8">
         <div className="flex justify-between items-start mb-6">
           <h1 className="text-3xl font-bold text-gray-900">Analysis Results</h1>
-          <Button variant="outline" onClick={() => router.push(`/problems/${problemId}`)}>
+          <Button variant="outline" href={`/problems/${problemId}`}>
             Back to Problem
           </Button>
         </div>
