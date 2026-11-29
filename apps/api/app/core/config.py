@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     LLM_RETRY_DELAY: float = 1.0
 
     API_URL: str = "http://localhost:8001"
+    RENDER_EXTERNAL_URL: str = ""
     FRONTEND_URL: str = "http://localhost:3001"
     CORS_ORIGINS: str = "http://localhost:3001,http://localhost:3000"
 
