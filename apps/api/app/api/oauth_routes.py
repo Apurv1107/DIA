@@ -58,7 +58,7 @@ def _provider_credentials(provider: str) -> tuple[str, str]:
 
 
 def _callback_url(provider: str) -> str:
-    base = settings.API_URL.rstrip("/")
+    base = (settings.RENDER_EXTERNAL_URL.strip() or settings.API_URL.strip()).rstrip("/")
     return f"{base}/api/v1/oauth/{provider}/callback"
 
 

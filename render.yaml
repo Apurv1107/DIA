@@ -22,7 +22,7 @@ services:
       - key: CORS_ORIGINS
         value: https://dia-three-gray.vercel.app,https://dia-apurv1107s-projects.vercel.app,http://localhost:3001
       - key: API_URL
-        value: https://dia-api.onrender.com
+        value: https://dia-api-7lpq.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: GROQ_API_KEY
