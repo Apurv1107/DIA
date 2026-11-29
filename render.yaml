@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: dia-api
+    runtime: docker
+    repo: https://github.com/Apurv1107/DIA
+    branch: main
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: LLM_PRIMARY_PROVIDER
+        value: groq
+      - key: LLM_FALLBACK_PROVIDER
+        value: gemini
+      - key: FRONTEND_URL
+        value: https://dia-three-gray.vercel.app
+      - key: CORS_ORIGINS
+        value: https://dia-three-gray.vercel.app,https://dia-apurv1107s-projects.vercel.app,http://localhost:3001
+      - key: API_URL
+        value: https://dia-api.onrender.com
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
