@@ -1,15 +1,20 @@
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, or_
 
 from app.api.deps import DbSession, CurrentUser
 from app.models import Problem, ProblemAnalysis, Solution, LearningRecord, Profile
+from app.providers.base import LLMError
 from app.providers.manager import ProviderManager
 from app.services.orchestration import OrchestrationService
 from app.api.auth_routes import router as auth_router
+from app.api.platform_routes import router as platform_router
+from app.api.oauth_routes import router as oauth_router
 from app.schemas import (
     ProblemCreate,
     ProblemUpdate,
@@ -24,8 +29,10 @@ from app.schemas import (
 
 router = APIRouter(prefix="/api/v1")
 
-# Include auth routes
+# Include auth, oauth, and platform routes
 router.include_router(auth_router)
+router.include_router(oauth_router)
+router.include_router(platform_router)
 
 # ---------------------------------------------------------------------------
 # Orchestration service dependency (initialized in main.py lifespan)
@@ -228,14 +235,15 @@ async def analyze_problem_full(
     problem_id: UUID,
     current_user: CurrentUser,
     db: DbSession,
+    force: bool = Query(False, description="Force re-analysis even if cached analysis exists"),
     orchestration: OrchestrationService = Depends(get_orchestration),
 ):
     """Run the full AI analysis pipeline for a problem.
 
     Steps: Problem Analyzer → Pattern Detector → Solution Generator →
-    Complexity Analyzer → Explanation Generator → Learning Recommender.
+    (Complexity Analyzer || Learning Recommender) → Explanation Generator.
 
-    All results are persisted to the database.
+    All results are persisted to the database and cached unless force=True.
     """
     # Verify problem ownership
     problem = (
@@ -250,16 +258,112 @@ async def analyze_problem_full(
         result = await orchestration.analyze_problem(
             user_id=current_user,
             problem_id=problem_id,
+            force_refresh=force,
         )
         return result
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
+    except LLMError as e:
+        logger = logging.getLogger(__name__)
+        logger.warning("LLM provider failure during analysis: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"AI provider unavailable ({e.provider}): {str(e)}",
+        )
+    except Exception:
         logger = logging.getLogger(__name__)
         logger.exception("Analysis pipeline failed")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI analysis failed: {str(e)}",
+            detail="AI analysis failed due to an internal processing error. Please retry.",
+        )
+
+
+class VisualizeRequest(BaseModel):
+    custom_input: Optional[str] = None
+    force: bool = False
+
+
+@router.post(
+    "/problems/{problem_id}/visualize",
+    response_model=Dict[str, Any],
+    status_code=status.HTTP_200_OK,
+)
+async def visualize_problem_algorithm(
+    problem_id: UUID,
+    payload: VisualizeRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+    orchestration: OrchestrationService = Depends(get_orchestration),
+):
+    """Generate or fetch an interactive step-by-step VisualTrace simulation for a problem."""
+    problem = (
+        db.query(Problem)
+        .filter(Problem.id == problem_id, Problem.user_id == current_user)
+        .first()
+    )
+    if not problem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
+
+    try:
+        return await orchestration.generate_visual_trace(
+            user_id=current_user,
+            problem_id=problem_id,
+            custom_input=payload.custom_input,
+            force_refresh=payload.force,
+        )
+    except LLMError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"AI simulation unavailable ({e.provider}): {str(e)}",
+        )
+    except Exception:
+        logger = logging.getLogger(__name__)
+        logger.exception("Visual simulation failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Visual simulation failed. Please retry or adjust custom input.",
+        )
+
+
+@router.post(
+    "/problems/{problem_id}/audio-explainer",
+    response_model=Dict[str, Any],
+    status_code=status.HTTP_200_OK,
+)
+async def generate_problem_audio_explainer(
+    problem_id: UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+    force: bool = Query(False, description="Force regenerating the 2-speaker audio explainer"),
+    orchestration: OrchestrationService = Depends(get_orchestration),
+):
+    """Generate or fetch a short 2-speaker NotebookLM-style neural TTS audio explainer synced to VisualTrace."""
+    problem = (
+        db.query(Problem)
+        .filter(Problem.id == problem_id, Problem.user_id == current_user)
+        .first()
+    )
+    if not problem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
+
+    try:
+        return await orchestration.generate_audio_explainer(
+            user_id=current_user,
+            problem_id=problem_id,
+            force_refresh=force,
+        )
+    except LLMError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Audio explainer unavailable ({e.provider}): {str(e)}",
+        )
+    except Exception:
+        logger = logging.getLogger(__name__)
+        logger.exception("Audio explainer generation failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Audio explainer generation failed. Please retry.",
         )
 
 
@@ -352,6 +456,11 @@ def get_analytics(
         .filter(LearningRecord.user_id == current_user, LearningRecord.status == "solved_independently")
         .count()
     )
+    externally_verified = (
+        db.query(LearningRecord)
+        .filter(LearningRecord.user_id == current_user, LearningRecord.external_verified == True)
+        .count()
+    )
 
     # Problems by difficulty
     difficulty_rows = (
@@ -394,6 +503,7 @@ def get_analytics(
         "independent_solutions": independent_solutions,
         "total_learning_records": total_records,
         "solved_independently": solved_independently,
+        "externally_verified": externally_verified,
         "success_rate": success_rate,
         "difficulty_distribution": difficulty_distribution,
         "platform_distribution": platform_distribution,
@@ -454,8 +564,23 @@ def get_progress_analytics(
 
 
 # ============================================
-# Learning Records
+# Learning Records & Revisions
 # ============================================
+
+def _compute_next_revision(status_val: str, confidence: Optional[int], now: datetime) -> Optional[datetime]:
+    """Compute spaced-repetition next_revision_at when not explicitly provided."""
+    if status_val == "not_attempted":
+        return None
+    if status_val == "needs_revision" or (confidence is not None and confidence <= 2):
+        return now + timedelta(days=1)
+    if status_val == "solved_with_hints" or confidence == 3:
+        return now + timedelta(days=3)
+    if confidence == 4:
+        return now + timedelta(days=7)
+    if status_val == "solved_independently" and confidence == 5:
+        return now + timedelta(days=14)
+    return now + timedelta(days=5)
+
 
 @router.post("/learning-records", response_model=LearningRecordResponse, status_code=status.HTTP_201_CREATED)
 def create_learning_record(
@@ -472,6 +597,19 @@ def create_learning_record(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    now = datetime.now(timezone.utc)
+    payload = record_in.model_dump()
+    if payload.get("status") == "solved_independently" and "independent_attempt" not in record_in.model_fields_set:
+        payload["independent_attempt"] = True
+    if not payload.get("last_attempted_at") and payload.get("status") != "not_attempted":
+        payload["last_attempted_at"] = now
+    if not payload.get("next_revision_at"):
+        payload["next_revision_at"] = _compute_next_revision(
+            payload.get("status", "not_attempted"),
+            payload.get("confidence_rating"),
+            now,
+        )
+
     # Upsert: unique constraint on (user_id, problem_id)
     existing = (
         db.query(LearningRecord)
@@ -479,17 +617,30 @@ def create_learning_record(
         .first()
     )
     if existing:
-        for field, value in record_in.model_dump(exclude_unset=True).items():
+        for field, value in payload.items():
             setattr(existing, field, value)
         db.commit()
         db.refresh(existing)
         return existing
 
-    db_record = LearningRecord(**record_in.model_dump(), user_id=current_user)
+    db_record = LearningRecord(**payload, user_id=current_user)
     db.add(db_record)
     db.commit()
     db.refresh(db_record)
     return db_record
+
+
+@router.get("/problems/{problem_id}/learning-record", response_model=Optional[LearningRecordResponse])
+def get_problem_learning_record(
+    problem_id: UUID,
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    return (
+        db.query(LearningRecord)
+        .filter(LearningRecord.user_id == current_user, LearningRecord.problem_id == problem_id)
+        .first()
+    )
 
 
 @router.get("/learning-records", response_model=List[LearningRecordResponse])
@@ -507,3 +658,56 @@ def list_learning_records(
         .limit(limit)
         .all()
     )
+
+
+@router.get("/revisions", response_model=List[Dict[str, Any]])
+def list_revisions(
+    current_user: CurrentUser,
+    db: DbSession,
+    include_upcoming: bool = Query(True, description="Include upcoming scheduled revisions as well as due ones"),
+):
+    """List problems scheduled or due for spaced-repetition revision."""
+    now = datetime.now(timezone.utc)
+    query = (
+        db.query(LearningRecord, Problem)
+        .join(Problem, Problem.id == LearningRecord.problem_id)
+        .filter(LearningRecord.user_id == current_user)
+    )
+    if include_upcoming:
+        query = query.filter(
+            or_(
+                LearningRecord.status == "needs_revision",
+                LearningRecord.next_revision_at.isnot(None),
+            )
+        )
+    else:
+        query = query.filter(
+            or_(
+                LearningRecord.status == "needs_revision",
+                LearningRecord.next_revision_at <= now,
+            )
+        )
+
+    rows = query.order_by(LearningRecord.next_revision_at.asc().nullsfirst()).all()
+    results = []
+    for rec, prob in rows:
+        is_due = rec.status == "needs_revision" or (
+            rec.next_revision_at is not None and rec.next_revision_at <= now
+        )
+        results.append(
+            {
+                "id": str(rec.id),
+                "problem_id": str(prob.id),
+                "problem_title": prob.title,
+                "platform": prob.platform,
+                "difficulty": prob.difficulty,
+                "status": rec.status,
+                "confidence_rating": rec.confidence_rating,
+                "hint_count": rec.hint_count,
+                "user_notes": rec.user_notes,
+                "last_attempted_at": rec.last_attempted_at.isoformat() if rec.last_attempted_at else None,
+                "next_revision_at": rec.next_revision_at.isoformat() if rec.next_revision_at else None,
+                "is_due": is_due,
+            }
+        )
+    return results

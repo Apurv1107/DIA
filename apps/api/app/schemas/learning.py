@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional, Dict, Any
 from datetime import datetime
 from uuid import UUID
 
@@ -22,6 +22,10 @@ class LearningRecordCreate(LearningRecordBase):
 class LearningRecordResponse(LearningRecordBase):
     id: UUID
     user_id: UUID
+    external_verified: bool = False
+    external_submission_id: Optional[str] = None
+    external_verified_at: Optional[datetime] = None
+    external_metadata: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 

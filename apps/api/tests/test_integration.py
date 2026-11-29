@@ -1,14 +1,34 @@
 """Phase 4: End-to-end integration tests."""
+import pytest
 from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 from unittest.mock import patch, AsyncMock, MagicMock
 from app.main import app
-from app.database.session import SessionLocal
+from app.database.session import SessionLocal, engine
+from app.models import Profile
 from app.providers.manager import ProviderManager
 from app.services.orchestration import OrchestrationService
 from app.api.routes import init_orchestration
 
+pytestmark = pytest.mark.skipif(
+    engine is None,
+    reason="DATABASE_URL not configured",
+)
+
 client = TestClient(app)
+_CREATED_USER_IDS = []
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cleanup_integration_profiles():
+    yield
+    if SessionLocal is not None and _CREATED_USER_IDS:
+        db = SessionLocal()
+        try:
+            db.query(Profile).filter(Profile.id.in_(_CREATED_USER_IDS)).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
 
 
 def _make_token(user_id: str) -> str:
@@ -18,6 +38,14 @@ def _make_token(user_id: str) -> str:
 
 
 def _auth_headers(user_id: str):
+    db = SessionLocal()
+    try:
+        if not db.query(Profile).filter(Profile.id == user_id).first():
+            db.add(Profile(id=user_id, email=f"inttest_{user_id}@example.com", password_hash="hashed_pw"))
+            db.commit()
+            _CREATED_USER_IDS.append(user_id)
+    finally:
+        db.close()
     return {"Authorization": f"Bearer {_make_token(user_id)}"}
 
 

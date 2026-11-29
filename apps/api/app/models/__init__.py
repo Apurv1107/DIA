@@ -8,6 +8,7 @@ from app.models.test_case import TestCase
 from app.models.execution_result import ExecutionResult
 from app.models.learning_record import LearningRecord
 from app.models.agent_run import AgentRun
+from app.models.platform_connection import PlatformConnection
 
 __all__ = [
     "Profile",
@@ -20,4 +21,5 @@ __all__ = [
     "ExecutionResult",
     "LearningRecord",
     "AgentRun",
+    "PlatformConnection",
 ]

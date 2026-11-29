@@ -8,7 +8,7 @@ import logging
 from typing import Any, Dict, Optional, List
 
 from app.providers.manager import ProviderManager
-from app.providers.base import LLMError
+from app.agents.json_utils import parse_agent_json
 from app.agents.schemas import SolutionGenerationOutput
 from app.services.context import OrchestrationContext
 
@@ -75,14 +75,13 @@ Generate solution approaches for this problem."""
             schema=schema,
             temperature=0.3,
         )
+        if context:
+            context.record_usage(
+                "solution_generator",
+                response.provider,
+                response.model,
+                response.input_tokens,
+                response.output_tokens,
+            )
 
-        try:
-            data = json.loads(response.content)
-        except Exception as e:
-            raise LLMError(
-                f"Failed to parse solution generator output as JSON: {response.content[:200]}",
-                provider=response.provider,
-                retryable=False,
-            ) from e
-
-        return SolutionGenerationOutput(**data)
+        return parse_agent_json(response.content, SolutionGenerationOutput, response.provider, "solution_generator")

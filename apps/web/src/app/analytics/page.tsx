@@ -36,39 +36,43 @@ export default function AnalyticsPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading analytics...</p>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="min-h-screen">
-      {error && (
-        <div className="text-center p-8 bg-red-50 border border-red-200 rounded-lg mb-8">
-          <h2 className="text-red-800 font-bold mb-2">Failed to load analytics</h2>
-          <p className="text-red-600 mb-4">{error}</p>
-          <Button variant="primary" onClick={() => window.location.reload()}>
-            Retry
+    <div className="min-h-screen bg-gray-50">
+      <Navbar />
+      <div className="max-w-7xl mx-auto px-6 py-8">
+        <div className="flex justify-between items-center mb-8">
+          <h1 className="text-3xl font-bold text-gray-900">Analytics</h1>
+          <Button variant="outline" href="/dashboard">
+            Back to Dashboard
           </Button>
         </div>
-      )}
 
-      {!error && (
-        <>
-          <Navbar />
-          <div className="max-w-7xl mx-auto px-6 py-8">
-            <div className="flex justify-between items-center mb-8">
-              <h1 className="text-3xl font-bold text-gray-900">Analytics</h1>
-              <Button variant="outline" href="/dashboard">
-                Back to Dashboard
+        {loading && (
+          <div className="flex justify-center py-20">
+            <div className="text-center">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+              <p className="text-gray-600">Loading analytics...</p>
+            </div>
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="text-center p-6 bg-amber-50 border border-amber-200 rounded-lg mb-8">
+            <h2 className="text-amber-900 font-semibold mb-2">Sign in to view your personal analytics</h2>
+            <p className="text-amber-800 text-sm mb-4">{error}</p>
+            <div className="flex justify-center gap-3">
+              <Button variant="primary" href="/login">
+                Sign In
+              </Button>
+              <Button variant="outline" onClick={() => window.location.reload()}>
+                Retry
               </Button>
             </div>
+          </div>
+        )}
+
+        {!loading && !error && (
+          <>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
               <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
@@ -96,7 +100,7 @@ export default function AnalyticsPage() {
                   {Object.entries(overview?.difficulty_distribution || {}).map(([diff, count]) => (
                     <div key={diff} className="flex justify-between items-center p-2 bg-gray-50 rounded">
                       <span className="text-sm text-gray-700 capitalize">{diff}</span>
-                      <span className="text-sm font-medium text-gray-900">{count}</span>
+                      <span className="text-sm font-medium text-gray-900">{String(count)}</span>
                     </div>
                   ))}
                   {Object.keys(overview?.difficulty_distribution || {}).length === 0 && (
@@ -111,7 +115,7 @@ export default function AnalyticsPage() {
                   {Object.entries(overview?.platform_distribution || {}).map(([platform, count]) => (
                     <div key={platform} className="flex justify-between items-center p-2 bg-gray-50 rounded">
                       <span className="text-sm text-gray-700 capitalize">{platform}</span>
-                      <span className="text-sm font-medium text-gray-900">{count}</span>
+                      <span className="text-sm font-medium text-gray-900">{String(count)}</span>
                     </div>
                   ))}
                   {Object.keys(overview?.platform_distribution || {}).length === 0 && (
@@ -126,7 +130,7 @@ export default function AnalyticsPage() {
                   {Object.entries(overview?.approach_distribution || {}).map(([approach, count]) => (
                     <div key={approach} className="flex justify-between items-center p-2 bg-gray-50 rounded">
                       <span className="text-sm text-gray-700 capitalize">{approach.replace('_', ' ')}</span>
-                      <span className="text-sm font-medium text-gray-900">{count}</span>
+                      <span className="text-sm font-medium text-gray-900">{String(count)}</span>
                     </div>
                   ))}
                   {Object.keys(overview?.approach_distribution || {}).length === 0 && (
@@ -157,7 +161,7 @@ export default function AnalyticsPage() {
                     ))}
                     {(patterns?.patterns || []).length === 0 && (
                       <tr>
-                        <td colSpan="3" className="px-4 py-4 text-center text-gray-500">
+                        <td colSpan={3} className="px-4 py-4 text-center text-gray-500">
                           No pattern data yet
                         </td>
                       </tr>
@@ -191,9 +195,9 @@ export default function AnalyticsPage() {
                 )}
               </div>
             </div>
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

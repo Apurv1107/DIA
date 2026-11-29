@@ -7,7 +7,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from app.providers.manager import ProviderManager
-from app.providers.base import LLMError
+from app.agents.json_utils import parse_agent_json
 from app.agents.schemas import ProblemAnalysisOutput
 from app.services.context import OrchestrationContext
 
@@ -67,15 +67,13 @@ Analyze this problem and extract all required fields."""
             schema=schema,
             temperature=0.3,
         )
+        if context:
+            context.record_usage(
+                "problem_analyzer",
+                response.provider,
+                response.model,
+                response.input_tokens,
+                response.output_tokens,
+            )
 
-        try:
-            import json as _json
-            data = _json.loads(response.content)
-        except Exception as e:
-            raise LLMError(
-                f"Failed to parse analyzer output as JSON: {response.content[:200]}",
-                provider=response.provider,
-                retryable=False,
-            ) from e
-
-        return ProblemAnalysisOutput(**data)
+        return parse_agent_json(response.content, ProblemAnalysisOutput, response.provider, "problem_analyzer")

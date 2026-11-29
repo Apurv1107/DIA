@@ -1,67 +1,76 @@
 """Platform detection from problem URLs.
 
-Identifies which competitive programming platform a URL belongs to.
+Identifies which competitive programming platform a URL belongs to:
+- LeetCode (leetcode.com, leetcode.cn)
+- CodeChef (codechef.com, codechef.in)
+- Codeforces (codeforces.com, mirror.codeforces.com)
+- GeeksforGeeks (geeksforgeeks.org, practice.geeksforgeeks.org)
 """
 
+import re
 from typing import Optional
 from pydantic import BaseModel, Field
 
+SUPPORTED_PLATFORMS = ("leetcode", "codechef", "codeforces", "gfg")
+
 
 class PlatformInfo(BaseModel):
-    platform: str  # "leetcode", "codechef", or "unknown"
+    platform: str  # "leetcode", "codechef", "codeforces", "gfg", or "unknown"
     confidence: float = Field(ge=0.0, le=1.0)
     problem_identifier: Optional[str] = None
 
 
-# URL patterns for supported platforms
-PLATFORM_PATTERNS = [
-    {
-        "platform": "leetcode",
-        "domains": ["leetcode.com", "leetcode.cn"],
-        "path_patterns": ["/problems/", "/problem/"],
-        "identifier_pattern": r"/problems/([a-z0-9-]+)",
-    },
-    {
-        "platform": "codechef",
-        "domains": ["codechef.com", "codechef.in"],
-        "path_patterns": ["/problems/"],
-        "identifier_pattern": r"/problems/([A-Z0-9]+)",
-    },
-]
-
-
 def detect_platform(url: str) -> PlatformInfo:
-    """Detect the platform from a problem URL.
+    """Detect the platform and canonical problem identifier from a problem URL."""
+    url_clean = url.strip()
+    url_lower = url_clean.lower()
 
-    Args:
-        url: The problem URL to analyze.
+    # 1. LeetCode
+    if "leetcode.com" in url_lower or "leetcode.cn" in url_lower:
+        match = re.search(r"/problems/([a-z0-9-]+)", url_lower)
+        if match:
+            return PlatformInfo(
+                platform="leetcode",
+                confidence=0.98,
+                problem_identifier=match.group(1),
+            )
+        return PlatformInfo(platform="leetcode", confidence=0.5, problem_identifier=None)
 
-    Returns:
-        PlatformInfo with platform name, confidence, and problem identifier.
-    """
-    url_lower = url.lower()
+    # 2. CodeChef (supports /problems/CODE and /CONTEST/problems/CODE)
+    if "codechef.com" in url_lower or "codechef.in" in url_lower:
+        match = re.search(r"/problems/([A-Za-z0-9_]+)", url_clean)
+        if match:
+            return PlatformInfo(
+                platform="codechef",
+                confidence=0.98,
+                problem_identifier=match.group(1).upper(),
+            )
+        return PlatformInfo(platform="codechef", confidence=0.5, problem_identifier=None)
 
-    for pattern in PLATFORM_PATTERNS:
-        for domain in pattern["domains"]:
-            if domain in url_lower:
-                # Check path patterns
-                for path_pattern in pattern["path_patterns"]:
-                    if path_pattern in url_lower:
-                        # Extract identifier
-                        import re
-                        match = re.search(pattern["identifier_pattern"], url)
-                        identifier = match.group(1) if match else None
-                        return PlatformInfo(
-                            platform=pattern["platform"],
-                            confidence=0.95,
-                            problem_identifier=identifier,
-                        )
-                # Domain matched but path didn't - lower confidence
-                return PlatformInfo(
-                    platform=pattern["platform"],
-                    confidence=0.5,
-                    problem_identifier=None,
-                )
+    # 3. Codeforces (supports /problemset/problem/{cid}/{idx}, /contest/{cid}/problem/{idx}, /gym/{cid}/problem/{idx})
+    if "codeforces.com" in url_lower:
+        m1 = re.search(r"/problemset/problem/(\d+)/([A-Za-z0-9]+)", url_clean)
+        m2 = re.search(r"/(?:contest|gym)/(\d+)/problem/([A-Za-z0-9]+)", url_clean)
+        match = m1 or m2
+        if match:
+            cid, idx = match.group(1), match.group(2).upper()
+            return PlatformInfo(
+                platform="codeforces",
+                confidence=0.98,
+                problem_identifier=f"{cid}{idx}",
+            )
+        return PlatformInfo(platform="codeforces", confidence=0.5, problem_identifier=None)
+
+    # 4. GeeksforGeeks (supports geeksforgeeks.org/problems/{slug} and practice.geeksforgeeks.org/problems/{slug})
+    if "geeksforgeeks.org" in url_lower:
+        match = re.search(r"/problems/([a-z0-9-]+)", url_lower)
+        if match:
+            return PlatformInfo(
+                platform="gfg",
+                confidence=0.98,
+                problem_identifier=match.group(1),
+            )
+        return PlatformInfo(platform="gfg", confidence=0.5, problem_identifier=None)
 
     return PlatformInfo(
         platform="unknown",
@@ -72,4 +81,4 @@ def detect_platform(url: str) -> PlatformInfo:
 
 def is_supported_platform(url: str) -> bool:
     """Check if the URL belongs to a supported platform."""
-    return detect_platform(url).platform != "unknown"
+    return detect_platform(url).platform in SUPPORTED_PLATFORMS

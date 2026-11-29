@@ -8,7 +8,7 @@ import logging
 from typing import Any, Dict, Optional, List
 
 from app.providers.manager import ProviderManager
-from app.providers.base import LLMError
+from app.agents.json_utils import parse_agent_json
 from app.agents.schemas import ComplexityAnalysisOutput
 from app.services.context import OrchestrationContext
 
@@ -61,14 +61,13 @@ Analyze the complexity of each solution approach."""
             schema=schema,
             temperature=0.3,
         )
+        if context:
+            context.record_usage(
+                "complexity_analyzer",
+                response.provider,
+                response.model,
+                response.input_tokens,
+                response.output_tokens,
+            )
 
-        try:
-            data = json.loads(response.content)
-        except Exception as e:
-            raise LLMError(
-                f"Failed to parse complexity analyzer output as JSON: {response.content[:200]}",
-                provider=response.provider,
-                retryable=False,
-            ) from e
-
-        return ComplexityAnalysisOutput(**data)
+        return parse_agent_json(response.content, ComplexityAnalysisOutput, response.provider, "complexity_analyzer")

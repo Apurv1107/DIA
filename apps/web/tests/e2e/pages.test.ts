@@ -4,8 +4,8 @@ test.describe('Page Navigation', () => {
   test('should load home page', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('h1')).toContainText('DIA');
-    await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Problems' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible();
   });
 
   test('should load login page', async ({ page }) => {
@@ -34,12 +34,16 @@ test.describe('Page Navigation', () => {
   });
 
   test('should navigate between pages via navbar', async ({ page }) => {
-    await page.goto('/');
-    await page.getByRole('link', { name: 'Dashboard' }).click();
-    await expect(page.locator('h1')).toContainText('Dashboard');
-    await page.getByRole('link', { name: 'Problems' }).click();
+    await page.goto('/login');
+    await page.fill('input[type="email"]', 'demo@example.com');
+    await page.fill('input[type="password"]', 'password123');
+    await page.click('button[type="submit"]');
+    await page.waitForURL('**/dashboard', { timeout: 10000 });
+    await page.getByRole('link', { name: 'Problems', exact: true }).click();
     await expect(page.locator('h1')).toContainText('Problem Explorer');
-    await page.getByRole('link', { name: 'Dashboard' }).click();
+    await page.getByRole('link', { name: 'Revisions', exact: true }).click();
+    await expect(page.locator('h1')).toContainText('Spaced-Repetition Queue');
+    await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(page.locator('h1')).toContainText('Dashboard');
   });
 });

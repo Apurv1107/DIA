@@ -8,7 +8,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from app.providers.manager import ProviderManager
-from app.providers.base import LLMError
+from app.agents.json_utils import parse_agent_json
 from app.agents.schemas import PatternDetectionOutput
 from app.services.context import OrchestrationContext
 
@@ -57,14 +57,13 @@ Identify the DSA patterns, algorithms, and data structures for this problem."""
             schema=schema,
             temperature=0.3,
         )
+        if context:
+            context.record_usage(
+                "pattern_detector",
+                response.provider,
+                response.model,
+                response.input_tokens,
+                response.output_tokens,
+            )
 
-        try:
-            data = json.loads(response.content)
-        except Exception as e:
-            raise LLMError(
-                f"Failed to parse pattern detector output as JSON: {response.content[:200]}",
-                provider=response.provider,
-                retryable=False,
-            ) from e
-
-        return PatternDetectionOutput(**data)
+        return parse_agent_json(response.content, PatternDetectionOutput, response.provider, "pattern_detector")

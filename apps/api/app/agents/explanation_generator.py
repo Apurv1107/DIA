@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, Optional, List
 
 from app.providers.manager import ProviderManager
-from app.providers.base import LLMError
+from app.agents.json_utils import parse_agent_json
 from app.agents.schemas import ExplanationOutput
 from app.services.context import OrchestrationContext
 
@@ -64,14 +64,13 @@ Generate a comprehensive explanation for this problem."""
             schema=schema,
             temperature=0.3,
         )
+        if context:
+            context.record_usage(
+                "explanation_generator",
+                response.provider,
+                response.model,
+                response.input_tokens,
+                response.output_tokens,
+            )
 
-        try:
-            data = json.loads(response.content)
-        except Exception as e:
-            raise LLMError(
-                f"Failed to parse explanation generator output as JSON: {response.content[:200]}",
-                provider=response.provider,
-                retryable=False,
-            ) from e
-
-        return ExplanationOutput(**data)
+        return parse_agent_json(response.content, ExplanationOutput, response.provider, "explanation_generator")

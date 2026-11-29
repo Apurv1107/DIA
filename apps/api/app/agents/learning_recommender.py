@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from app.providers.manager import ProviderManager
-from app.providers.base import LLMError
+from app.agents.json_utils import parse_agent_json
 from app.agents.schemas import LearningRecommendationOutput
 from app.services.context import OrchestrationContext
 
@@ -59,14 +59,13 @@ Generate learning recommendations for this user."""
             schema=schema,
             temperature=0.3,
         )
+        if context:
+            context.record_usage(
+                "learning_recommender",
+                response.provider,
+                response.model,
+                response.input_tokens,
+                response.output_tokens,
+            )
 
-        try:
-            data = json.loads(response.content)
-        except Exception as e:
-            raise LLMError(
-                f"Failed to parse learning recommender output as JSON: {response.content[:200]}",
-                provider=response.provider,
-                retryable=False,
-            ) from e
-
-        return LearningRecommendationOutput(**data)
+        return parse_agent_json(response.content, LearningRecommendationOutput, response.provider, "learning_recommender")

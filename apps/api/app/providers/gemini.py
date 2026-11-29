@@ -10,7 +10,7 @@ from app.providers.base import LLMProvider, LLMResponse, LLMError
 
 logger = logging.getLogger(__name__)
 
-GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 
 class GeminiProvider(LLMProvider):
@@ -29,7 +29,11 @@ class GeminiProvider(LLMProvider):
     ) -> LLMResponse:
         # Gemini model naming: models/{model}
         model_name = self.model if self.model.startswith("models/") else f"models/{self.model}"
-        url = f"{GEMINI_API_BASE}/{model_name}:generateContent?key={self.api_key}"
+        url = f"{GEMINI_API_BASE}/{model_name}:generateContent"
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
 
         payload: Dict[str, Any] = {
             "contents": [{"parts": [{"text": prompt}]}],
@@ -41,20 +45,20 @@ class GeminiProvider(LLMProvider):
         if max_tokens:
             payload["generationConfig"]["maxOutputTokens"] = max_tokens
 
-        # Structured output: Gemini supports responseMimeType application/json
+        # Structured output: Gemini supports responseMimeType application/json.
+        # Avoid passing raw Pydantic Draft 2020-12 schema ($defs/title/default) to responseSchema,
+        # which Gemini REST API rejects with HTTP 400.
         if schema:
             payload["generationConfig"]["responseMimeType"] = "application/json"
-            payload["generationConfig"]["responseSchema"] = schema
-            # Append schema instruction
             prompt_with_schema = (
                 f"{prompt}\n\n"
-                f"Respond with valid JSON matching this schema: {json.dumps(schema)}"
+                f"Respond ONLY with a valid JSON object matching this JSON Schema:\n{json.dumps(schema)}"
             )
             payload["contents"] = [{"parts": [{"text": prompt_with_schema}]}]
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(url, headers=headers, json=payload)
         except httpx.TimeoutException as e:
             raise LLMError(
                 f"Gemini request timed out after {self.timeout}s",

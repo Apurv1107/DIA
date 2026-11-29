@@ -22,3 +22,4 @@ class Profile(Base):
     solutions = relationship("Solution", back_populates="user", cascade="all, delete-orphan")
     learning_records = relationship("LearningRecord", back_populates="user", cascade="all, delete-orphan")
     agent_runs = relationship("AgentRun", back_populates="user", cascade="all, delete-orphan")
+    platform_connections = relationship("PlatformConnection", back_populates="user", cascade="all, delete-orphan")

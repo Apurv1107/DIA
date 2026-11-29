@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Text, DateTime, func, Integer, Boolean, ForeignKey
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 import uuid
 
@@ -19,6 +19,10 @@ class LearningRecord(Base):
     confidence_rating = Column(Integer, nullable=True)
     last_attempted_at = Column(DateTime(timezone=True), nullable=True)
     next_revision_at = Column(DateTime(timezone=True), nullable=True)
+    external_verified = Column(Boolean, nullable=False, default=False)
+    external_submission_id = Column(Text, nullable=True)
+    external_verified_at = Column(DateTime(timezone=True), nullable=True)
+    external_metadata = Column(JSONB, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

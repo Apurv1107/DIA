@@ -12,9 +12,11 @@ def test_health_endpoint():
 
 
 def test_routes_registered():
-    paths = [r.path for r in app.routes]
-    assert "/health" in paths, "/health route missing"
-    assert "/api/v1/me" in paths, "/api/v1/me route missing"
+    route_paths = {getattr(r, "path", None) for r in app.routes} | set(app.openapi().get("paths", {}).keys())
+    assert "/health" in route_paths, "/health route missing"
+    assert "/api/v1/me" in route_paths, "/api/v1/me route missing"
+    assert "/api/v1/auth/login" in route_paths, "/api/v1/auth/login route missing"
+    assert "/api/v1/revisions" in route_paths, "/api/v1/revisions route missing"
     print("PASS: required routes registered")
 
 

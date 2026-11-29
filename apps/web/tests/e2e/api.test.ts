@@ -6,7 +6,7 @@ test.describe('Backend API Integration', () => {
 
   test.beforeAll(async ({ playwright }) => {
     request = await playwright.request.newContext({
-      baseURL: 'http://localhost:8000',
+      baseURL: 'http://localhost:8001',
     });
   });
 
@@ -28,6 +28,6 @@ test.describe('Backend API Integration', () => {
 
   test('API should require authentication for protected endpoints', async () => {
     const response = await request.get('/api/v1/problems');
-    expect(response.status()).toBe(403);
+    expect([401, 403]).toContain(response.status());
   });
 });

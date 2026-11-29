@@ -1,0 +1,195 @@
+// DIA Companion — Background Service Worker (Manifest V3)
+// Detects active signed-in usernames on LeetCode, Codeforces, CodeChef, and GeeksforGeeks
+// and syncs them + official Accepted (AC) submissions directly to DIA (:8001).
+
+const DEFAULT_API_BASE = "http://localhost:8001";
+
+async function detectLeetCodeHandle() {
+  try {
+    const res = await fetch("https://leetcode.com/graphql", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query: "query globalData { userStatus { isSignedIn username } }",
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const st = data?.data?.userStatus;
+    if (st?.isSignedIn && st?.username) {
+      return { platform: "leetcode", handle: st.username };
+    }
+  } catch {
+    // Not signed in or unreachable
+  }
+  return null;
+}
+
+async function detectCodeforcesHandle() {
+  try {
+    const res = await fetch("https://codeforces.com/", { credentials: "include" });
+    if (!res.ok) return null;
+    const html = await res.text();
+    // Only match when a logout link is present (proves active login)
+    if (!html.includes("/logout")) return null;
+    const m = html.match(/href="\/profile\/([^"/?#]+)"/);
+    if (m && m[1]) {
+      return { platform: "codeforces", handle: decodeURIComponent(m[1]) };
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+async function detectCodeChefHandle() {
+  try {
+    const res = await fetch("https://www.codechef.com/", { credentials: "include" });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const mJson =
+      html.match(/"username"\s*:\s*"([A-Za-z0-9_.-]{2,40})"/) ||
+      (html.includes("logout") && html.match(/href="\/users\/([A-Za-z0-9_.-]{2,40})"/));
+    if (mJson && mJson[1] && mJson[1] !== "login") {
+      return { platform: "codechef", handle: mJson[1] };
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+async function detectGfgHandle() {
+  try {
+    const res = await fetch("https://auth.geeksforgeeks.org/user-info/", {
+      credentials: "include",
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const handle =
+        json?.data?.user_handle || json?.user_handle || json?.handle || json?.data?.handle;
+      if (handle) {
+        return { platform: "gfg", handle: String(handle) };
+      }
+    }
+  } catch {
+    // Fallback to main page inspection
+  }
+
+  try {
+    const res = await fetch("https://www.geeksforgeeks.org/", { credentials: "include" });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const m =
+      html.match(/"userHandle"\s*:\s*"([A-Za-z0-9_.-]{2,50})"/) ||
+      html.match(/geeksforgeeks\.org\/user\/([A-Za-z0-9_.-]{2,50})\/?/);
+    if (m && m[1]) {
+      return { platform: "gfg", handle: m[1] };
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+async function detectAllSignedInAccounts() {
+  const checks = await Promise.all([
+    detectLeetCodeHandle(),
+    detectCodeforcesHandle(),
+    detectCodeChefHandle(),
+    detectGfgHandle(),
+  ]);
+  return checks.filter(Boolean);
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.action === "saveDiaToken" && message.diaToken) {
+    chrome.storage.local.set({ diaToken: message.diaToken }, () => {
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
+  if (message?.action === "detectAndSyncAll") {
+    (async () => {
+      try {
+        let token = message.diaToken;
+        if (!token) {
+          const stored = await chrome.storage.local.get(["diaToken"]);
+          token = stored.diaToken;
+        }
+        if (!token) {
+          sendResponse({
+            ok: false,
+            error: "Sign in to DIA at http://localhost:3001 first so your accounts can be linked.",
+          });
+          return;
+        }
+        await chrome.storage.local.set({ diaToken: token });
+
+        const detected = await detectAllSignedInAccounts();
+        if (detected.length === 0) {
+          sendResponse({
+            ok: false,
+            detected: [],
+            error:
+              "No active signed-in session detected on LeetCode, Codeforces, CodeChef, or GFG in this browser. Log in to at least one site in another tab and click again!",
+          });
+          return;
+        }
+
+        const apiRes = await fetch(`${DEFAULT_API_BASE}/api/v1/platforms/extension-sync`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ accounts: detected }),
+        });
+
+        if (!apiRes.ok) {
+          const errBody = await apiRes.json().catch(() => ({}));
+          sendResponse({
+            ok: false,
+            detected,
+            error: errBody.detail || `DIA API returned ${apiRes.status}`,
+          });
+          return;
+        }
+
+        const synced = await apiRes.json();
+        sendResponse({ ok: true, detected, synced });
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || "Sync failed" });
+      }
+    })();
+    return true;
+  }
+
+  if (message?.action === "syncAcceptedSolve") {
+    (async () => {
+      try {
+        const stored = await chrome.storage.local.get(["diaToken"]);
+        const token = stored.diaToken;
+        if (!token) {
+          sendResponse({ ok: false, error: "No DIA token stored" });
+          return;
+        }
+        const apiRes = await fetch(`${DEFAULT_API_BASE}/api/v1/platforms/extension-ac-sync`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(message.payload),
+        });
+        const data = await apiRes.json().catch(() => ({}));
+        sendResponse({ ok: apiRes.ok, data });
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || "AC sync failed" });
+      }
+    })();
+    return true;
+  }
+});

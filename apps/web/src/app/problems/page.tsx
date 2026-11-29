@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
-import { getSupabase } from '@/lib/supabase'
+import { get } from '@/lib/api'
 import { Problem } from '@/types'
 
 export default function ProblemsPage() {
@@ -13,23 +13,18 @@ export default function ProblemsPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const supabase = getSupabase()
-    if (!supabase) {
-      setLoading(false)
-      return
+    async function loadProblems() {
+      try {
+        const data = await get<Problem[]>('/api/v1/problems')
+        setProblems(data || [])
+      } catch {
+        setProblems([])
+      } finally {
+        setLoading(false)
+      }
     }
 
-    loadProblems(supabase)
-
-    async function loadProblems(sb: NonNullable<typeof supabase>) {
-      const { data } = await sb
-        .from('problems')
-        .select('*')
-        .order('created_at', { ascending: false })
-
-      setProblems(data || [])
-      setLoading(false)
-    }
+    loadProblems()
   }, [])
 
   return (
@@ -99,7 +94,7 @@ export default function ProblemsPage() {
                       >
                         View
                       </Button>
-                      <Button variant="ghost" size="sm">
+                      <Button variant="ghost" size="sm" href={`/problems/${p.id}/analyze`}>
                         Analyze
                       </Button>
                     </td>

@@ -5,10 +5,12 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
-import { getSupabase } from '@/lib/supabase'
+import { get } from '@/lib/api'
+import { useAuth } from '@/hooks/useAuth'
 import { Problem, LearningRecord } from '@/types'
 
 export default function Dashboard() {
+  const { user } = useAuth()
   const [stats, setStats] = useState({
     totalProblems: 0,
     totalAnalyses: 0,
@@ -19,50 +21,32 @@ export default function Dashboard() {
   const [recentLearning, setRecentLearning] = useState<LearningRecord[]>([])
 
   useEffect(() => {
-    const supabase = getSupabase()
-    if (!supabase) return
-
-    loadStats(supabase)
-    loadRecent(supabase)
-
-    async function loadStats(sb: NonNullable<typeof supabase>) {
-      const { count: problemCount } = await sb
-        .from('problems')
-        .select('*', { head: true })
-
-      const { count: analysisCount } = await sb
-        .from('problem_analyses')
-        .select('*', { head: true })
-
-      const { data: learning } = await sb
-        .from('learning_records')
-        .select('*')
-        .eq('status', 'solved_independently')
-
-      setStats({
-        totalProblems: problemCount || 0,
-        totalAnalyses: analysisCount || 0,
-        solvedIndependently: learning?.length || 0,
-        successRate: problemCount ? Math.round(((learning?.length || 0) / problemCount) * 100) : 0,
-      })
+    async function loadDashboard() {
+      try {
+        const [analytics, problems, learning] = await Promise.all([
+          get<{
+            total_problems: number
+            total_analyses: number
+            solved_independently: number
+            success_rate: number
+          }>('/api/v1/analytics'),
+          get<Problem[]>('/api/v1/problems?limit=5'),
+          get<LearningRecord[]>('/api/v1/learning-records?limit=5'),
+        ])
+        setStats({
+          totalProblems: analytics.total_problems || 0,
+          totalAnalyses: analytics.total_analyses || 0,
+          solvedIndependently: analytics.solved_independently || 0,
+          successRate: analytics.success_rate || 0,
+        })
+        setRecentProblems(problems || [])
+        setRecentLearning(learning || [])
+      } catch {
+        // Unauthenticated or API unavailable; leave empty state
+      }
     }
 
-    async function loadRecent(sb: NonNullable<typeof supabase>) {
-      const { data: problems } = await sb
-        .from('problems')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(5)
-
-      const { data: learning } = await sb
-        .from('learning_records')
-        .select('*')
-        .order('updated_at', { ascending: false })
-        .limit(5)
-
-      setRecentProblems(problems || [])
-      setRecentLearning(learning || [])
-    }
+    loadDashboard()
   }, [])
 
   return (
@@ -71,9 +55,19 @@ export default function Dashboard() {
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-          <Button variant="primary" href="/problems/new">
-            Import Problem
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {user?.id && (
+              <Button variant="outline" href={`/portfolio/${user.id}`}>
+                Public Recruiter Portfolio
+              </Button>
+            )}
+            <Button variant="outline" href="/problems">
+              View Problems
+            </Button>
+            <Button variant="primary" href="/problems/new">
+              Import Problem
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">

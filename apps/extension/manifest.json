@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "DIA Companion — 1-Click Account & Official AC Sync",
+  "version": "3.0.0",
+  "description": "One-click account verification and automatic Accepted (AC) submission sync across LeetCode, Codeforces, CodeChef, and GeeksforGeeks for DIA.",
+  "permissions": ["storage", "cookies"],
+  "host_permissions": [
+    "http://localhost:3001/*",
+    "http://localhost:3000/*",
+    "http://localhost:8001/*",
+    "http://localhost:8000/*",
+    "https://leetcode.com/*",
+    "https://codeforces.com/*",
+    "https://www.codechef.com/*",
+    "https://www.geeksforgeeks.org/*",
+    "https://practice.geeksforgeeks.org/*",
+    "https://auth.geeksforgeeks.org/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "DIA 1-Click Companion",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3001/*", "http://localhost:3000/*"],
+      "js": ["dia_bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://leetcode.com/problems/*",
+        "https://www.geeksforgeeks.org/problems/*",
+        "https://practice.geeksforgeeks.org/problems/*",
+        "https://www.codechef.com/*problems/*",
+        "https://codeforces.com/problemset/problem/*",
+        "https://codeforces.com/contest/*/problem/*"
+      ],
+      "js": ["judge_watcher.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

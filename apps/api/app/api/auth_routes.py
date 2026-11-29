@@ -9,8 +9,9 @@ Endpoints:
 
 from typing import Any
 from fastapi import APIRouter, HTTPException, status, Depends
+from sqlalchemy import func
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from datetime import timedelta
 
 from app.api.deps import DbSession, CurrentUser
@@ -23,18 +24,18 @@ from app.core.auth import (
 from app.core.config import settings
 from app.models import Profile
 
-router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
 class UserRegister(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=6, max_length=72)
     full_name: str | None = None
 
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1, max_length=72)
 
 
 class TokenResponse(BaseModel):
@@ -55,8 +56,9 @@ class UserResponse(BaseModel):
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(user_in: UserRegister, db: DbSession) -> Any:
     """Register a new user with email and password."""
-    # Check if user already exists
-    existing = db.query(Profile).filter(Profile.email == user_in.email).first()
+    normalized_email = user_in.email.strip().lower()
+    # Check if user already exists (case-insensitive)
+    existing = db.query(Profile).filter(func.lower(Profile.email) == normalized_email).first()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -66,9 +68,9 @@ async def register(user_in: UserRegister, db: DbSession) -> Any:
     # Create new user
     hashed_password = get_password_hash(user_in.password)
     new_user = Profile(
-        email=user_in.email,
+        email=normalized_email,
         password_hash=hashed_password,
-        full_name=user_in.full_name,
+        full_name=user_in.full_name.strip() if user_in.full_name else None,
     )
     db.add(new_user)
     db.commit()
@@ -90,7 +92,8 @@ async def register(user_in: UserRegister, db: DbSession) -> Any:
 @router.post("/login", response_model=TokenResponse)
 async def login(user_in: UserLogin, db: DbSession) -> Any:
     """Login with email and password, returns JWT access token."""
-    user = db.query(Profile).filter(Profile.email == user_in.email).first()
+    normalized_email = user_in.email.strip().lower()
+    user = db.query(Profile).filter(func.lower(Profile.email) == normalized_email).first()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

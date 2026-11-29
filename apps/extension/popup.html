@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DIA Companion</title>
+    <style>
+      body {
+        width: 320px;
+        margin: 0;
+        padding: 16px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(16, 185, 129, 0.2);
+        color: #6ee7b7;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 8px 0 4px;
+      }
+      p {
+        font-size: 12px;
+        color: #94a3b8;
+        margin: 0 0 14px;
+        line-height: 1.45;
+      }
+      button {
+        width: 100%;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 8px;
+        background: #2563eb;
+        color: white;
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #1d4ed8;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      #status {
+        margin-top: 12px;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      .ok {
+        color: #6ee7b7;
+      }
+      .err {
+        color: #fca5a5;
+      }
+      .footer {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid #1e293b;
+        font-size: 11px;
+      }
+      a {
+        color: #60a5fa;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <span class="badge">DIA V3.0 Companion</span>
+    <h1>1-Click Account &amp; AC Sync</h1>
+    <p>
+      Automatically detects your signed-in LeetCode, Codeforces, CodeChef, and GeeksforGeeks accounts with zero bio tokens.
+    </p>
+    <button id="syncBtn">⚡ 1-Click Connect My Accounts</button>
+    <div id="status"></div>
+    <div class="footer">
+      <a href="http://localhost:3001/platforms" target="_blank">Open DIA Platforms Hub ↗</a>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

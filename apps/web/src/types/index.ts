@@ -52,8 +52,35 @@ export interface LearningRecord {
   confidence_rating: number | null
   last_attempted_at: string | null
   next_revision_at: string | null
+  external_verified?: boolean
+  external_submission_id?: string | null
+  external_verified_at?: string | null
+  external_metadata?: Record<string, unknown>
   created_at: string
   updated_at: string
+}
+
+export interface PlatformConnection {
+  id: string
+  platform: 'leetcode' | 'codeforces' | 'codechef' | 'gfg' | string
+  handle: string
+  is_verified: boolean
+  verification_token: string
+  instructions: string
+  profile_metadata: Record<string, any>
+  verified_at: string | null
+  last_synced_at: string | null
+}
+
+export interface CatalogProblem {
+  platform: string
+  problem_identifier: string
+  title: string
+  difficulty: string
+  rating: number | null
+  tags: string[]
+  company_tags: string[]
+  problem_url: string
 }
 
 export interface User {

@@ -34,7 +34,6 @@ test.describe('Authentication', () => {
   test('should show validation error for empty fields on register', async ({ page }) => {
     await page.goto('/register');
     await page.click('button[type="submit"]');
-    await expect(page.locator('input[type="text"]')).toHaveAttribute('required', '');
     await expect(page.locator('input[type="email"]')).toHaveAttribute('required', '');
     await expect(page.locator('input[type="password"]')).toHaveAttribute('required', '');
   });

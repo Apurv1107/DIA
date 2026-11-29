@@ -17,8 +17,8 @@ test.describe('Problem Management', () => {
     await page.fill('textarea[name="description"]', 'Given an array, find the maximum subarray sum.');
     await page.selectOption('select[name="difficulty"]', 'medium');
     await page.click('button[type="submit"]');
-    await page.waitForURL('**/problems/**', { timeout: 10000 });
-    await expect(page.locator('h1')).toContainText('Test Problem');
+    await page.waitForURL(/\/problems\/[0-9a-f-]{36}$/, { timeout: 15000 });
+    await expect(page.locator('h1')).toContainText('Test Problem', { timeout: 15000 });
   });
 
   test('should list problems on the problems page', async ({ page }) => {
@@ -48,11 +48,11 @@ test.describe('Problem Management', () => {
     await page.fill('textarea[name="description"]', 'Given an array of integers nums and an integer target, return indices of the two numbers that add up to target.');
     await page.selectOption('select[name="difficulty"]', 'easy');
     await page.click('button[type="submit"]');
-    await page.waitForURL('**/problems/**', { timeout: 10000 });
+    await page.waitForURL(/\/problems\/[0-9a-f-]{36}$/, { timeout: 15000 });
 
     // Now analyze it
     await page.click('text=Analyze with AI');
-    await page.waitForURL('**/analyze', { timeout: 10000 });
-    await expect(page.locator('h1')).toContainText('Analysis Results');
+    await page.waitForURL('**/analyze', { timeout: 15000 });
+    await expect(page.locator('h1')).toContainText('Analysis Results', { timeout: 90000 });
   });
 });

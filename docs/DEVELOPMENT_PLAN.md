@@ -1,103 +1,217 @@
-# Development Plan — Phase Checklist
+# DIA — Development Roadmap (Evidence-Based)
 
-## Phase 0 — Repository Foundation
+**Last Audited:** 2026-11-29  
+**Baseline:** HLD V2.0 (`docs/HLD.md`) + `docs/DECISIONS.md`  
+**Current Branch:** `project_audit_environment_migration`  
 
-| # | Task | Status |
-|---|------|--------|
-| 0.1 | Inspect repository and read V1.0 / V2.0 design documents | Complete |
-| 0.2 | Compare V1.0 vs V2.0; identify architectural conflicts | Complete |
-| 0.3 | Create `docs/` directory; preserve original documents | In Progress |
-| 0.4 | Copy V2.0 into `docs/HLD.md` | In Progress |
-| 0.5 | Create `docs/DECISIONS.md` | In Progress |
-| 0.6 | Create `docs/DEVELOPMENT_PLAN.md` | In Progress |
-| 0.7 | Initialize Git repository | Pending |
-| 0.8 | Establish monorepo structure (`apps/api`, `apps/web`, `supabase`, `scripts`, `.github`) | Pending |
-| 0.9 | Configure backend and frontend environments | Pending |
-| 0.10 | Prepare `.env.example` (no secrets) | Complete |
-| 0.11 | Backend health-check endpoint (`GET /health`) | Pending |
-| 0.12 | Frontend package scaffold | Pending |
+> Tasks are marked **Complete** only when implemented in code and verified. Partially implemented or broken items are marked **Incomplete** or **Blocked**.
 
-**Exit criteria:** Repo initialized, docs preserved, `.env.example` present with no secrets, backend health-check responds, frontend package installs and builds.
+---
 
-## Phase 1 — Database and Backend
+## PHASE 0: Repository and Environment Foundation
 
-| # | Task | Status |
-|---|------|--------|
-| 1.1 | Configure Supabase project | Pending |
-| 1.2 | Implement PostgreSQL schema migrations | Pending |
-| 1.3 | Implement authentication verification (JWT) | Pending |
-| 1.4 | Implement database models (SQLAlchemy) | Pending |
-| 1.5 | Implement problem CRUD APIs | Pending |
-| 1.6 | Add backend tests | Pending |
+### Completed Tasks
+- [x] Monorepo directory structure created (`apps/api`, `apps/web`, `supabase/migrations`, `docs`)
+- [x] Design documents preserved (`docs/DIA-V1.0.md`, `docs/DIA-V2.0.md`, `docs/HLD.md`, `docs/DECISIONS.md`)
+- [x] `.gitignore` and `.env.example` created without real secrets
+- [x] Git repository initialized with commit history on `master` and `project_audit_environment_migration`
 
-**Exit criteria:** Working authenticated API with persistent database access.
+### Incomplete Tasks
+- [ ] Create Python virtual environment (`apps/api/.venv`) on the new Windows machine and install dependencies
+- [ ] Install Node.js dependencies (`apps/web/node_modules`) on the new Windows machine
+- [ ] Create local `apps/api/.env` and `apps/web/.env.local` with valid credentials
+- [ ] Create missing `scripts/` and `.github/` CI directories (if required)
+- [ ] Update `docs/DECISIONS.md` and `README.md` to document the Custom JWT Auth decision (superseding AD-03/AD-25)
 
-## Phase 2 — AI Intelligence Engine
+### Blockers
+- No `.venv`, `node_modules`, or `.env` files exist on the new machine yet.
+- `apps/api/requirements.txt` is missing `passlib[bcrypt]` required by `apps/api/app/core/auth.py`.
 
-| # | Task | Status |
-|---|------|--------|
-| 2.1 | Implement provider abstraction (Groq, Gemini, OpenRouter) | Complete |
-| 2.2 | Implement problem analyzer | Complete |
-| 2.3 | Implement pattern detector | Complete |
-| 2.4 | Implement solution generator | Complete |
-| 2.5 | Implement complexity analyzer | Complete |
-| 2.6 | Implement explanation generator | Complete |
-| 2.7 | Implement learning recommender | Complete |
-| 2.8 | Implement orchestration service + persist results | Complete |
-| 2.9 | Add /analyze-full API endpoint | Complete |
+### Dependencies
+- Python 3.12.10 (installed), Node.js v26.13.1 / npm 11.20.0 (installed), Supabase project credentials, at least one AI provider key.
 
-**Exit criteria:** A problem can be submitted and a structured analysis with multiple solution approaches saved and retrieved. Live Groq connectivity verified with `qwen/qwen3.8-27b`.
+### Next Executable Action
+- Add `passlib[bcrypt]` (or `bcrypt`) to `apps/api/requirements.txt`, create `apps/api/.venv`, and run `pip install -r requirements.txt` and `cd apps/web && npm install`.
 
-## Phase 3 — Frontend
+### Acceptance Criteria
+- `apps/api/.venv` activates cleanly and imports `app.main:app` without `ImportError`.
+- `apps/web` runs `npm run lint` and `npm run build` without errors.
+- `GET /health` returns `{"status": "ok", "service": "dia-api"}`.
 
-| # | Task | Status |
-|---|------|--------|
-| 3.1 | Initialize Next.js + TypeScript + Tailwind | Complete |
-| 3.2 | Implement authentication (Supabase Auth) | Complete |
-| 3.3 | Build dashboard | Complete |
-| 3.4 | Build problem explorer | Complete |
-| 3.5 | Build problem analysis interface | Complete |
-| 3.6 | Build solution comparison | Complete |
-| 3.7 | Build learning tracker | Complete |
-| 3.8 | Next.js production build validated | Complete |
+---
 
-**Exit criteria:** Next.js frontend builds successfully, all pages are dynamic/server-rendered, Supabase Auth integrated, API client connected to backend.
+## PHASE 1: Database and Backend
 
-## Phase 4 — Integration & Deferred Features
+### Completed Tasks
+- [x] Initial PostgreSQL schema migration written (`supabase/migrations/001_initial_schema.sql`) with 10 tables, indexes, triggers, and seed patterns
+- [x] FastAPI application scaffolded (`apps/api/app/main.py`) with CORS and versioned `/api/v1` router
+- [x] SQLAlchemy models and Pydantic schemas implemented for all core entities
+- [x] Problem CRUD, Analysis CRUD, Solution CRUD, Learning Record upsert, and Analytics endpoints implemented (`apps/api/app/api/routes.py`)
 
-| # | Task | Status |
-|---|------|--------|
-| 4.1 | Connect frontend and backend | Complete |
-| 4.2 | Implement authenticated API requests | Complete |
-| 4.3 | Verify database persistence | Complete |
-| 4.4 | Implement analytics | Complete |
-| 4.5 | Test complete user workflows | Complete |
-| 4.6 | Remote code execution sandbox (Docker-isolated) | Complete |
-| 4.7 | Platform URL integration (LeetCode / CodeChef) | Complete |
-| 4.8 | Advanced randomized testing (boundary, randomized, differential) | Complete |
-| 4.9 | Multi-agent collaboration (feedback loops, conditional workflows) | Complete |
-| 4.10 | Client-side rate limiting on auth forms | Complete — 5 attempts/minute, prevents Supabase rate limit exhaustion |
+### Incomplete Tasks
+- [ ] Fix double `/api/v1` prefix on `auth_routes.py` included in `routes.py`
+- [ ] Fix `apps/api/app/core/auth.py` to read `settings.JWT_SECRET_KEY` instead of `os.environ`
+- [ ] Implement `GET /api/v1/revisions` endpoint (HLD V2.0 §7.4)
+- [ ] Replace permissive `USING (true)` RLS policies in Supabase with secure access controls protecting `profiles.password_hash` and user data
+- [ ] Verify live Supabase PostgreSQL connectivity and schema state from the new machine
 
-**Exit criteria:** Frontend and backend integrated, analytics endpoints working, end-to-end user workflow verified, user data isolation confirmed, auth rate limiting prevents Supabase free tier exhaustion. All 40 tests pass (40 passed, 2 Docker-dependent skipped).
+### Blockers
+- Auth endpoints are unreachable at `/api/v1/auth/*` due to double prefix.
+- `passlib` missing from `requirements.txt`.
+- RLS policies currently provide zero isolation via PostgREST.
 
-## Phase 5 — Deployment
+### Dependencies
+- Phase 0 environment setup + Supabase PostgreSQL connection string (`SUPABASE_DB_URL`).
 
-| # | Task | Status |
-|---|------|--------|
-| 5.1 | Deploy backend to Railway | Pending |
-| 5.2 | Deploy frontend to Vercel | Pending |
-| 5.3 | Configure environment variables | Pending |
-| 5.4 | Verify Supabase connectivity | Pending |
-| 5.5 | Test production authentication | Pending |
-| 5.6 | Test production API integration | Pending |
+### Next Executable Action
+- Fix `auth_routes.py` prefix (remove `/api/v1` from `auth_routes.py` or include `auth_router` directly in `main.py`), update `auth.py` to use `settings.JWT_SECRET_KEY`, and verify `/api/v1/auth/register` and `/api/v1/auth/login`.
 
-## Phase 6 — Stabilization
+### Acceptance Criteria
+- User can register, log in, and fetch `/api/v1/me` and `/api/v1/auth/me` with a valid JWT.
+- All Problem, Solution, Learning Record, Revision, and Analytics endpoints persist and isolate data by `user_id`.
+- `profiles.password_hash` and user tables are not readable via Supabase `anon` key.
 
-| # | Task | Status |
-|---|------|--------|
-| 6.1 | Run tests | Pending |
-| 6.2 | Fix critical bugs | Pending |
-| 6.3 | Verify user data isolation | Pending |
-| 6.4 | Review security | Pending |
-| 6.5 | Optimize AI usage | Pending |
-| 6.6 | Complete documentation | Pending |
+---
+
+## PHASE 2: AI Intelligence Engine
+
+### Completed Tasks
+- [x] Provider abstraction (`LLMProvider`) and implementations for Groq, Gemini, and OpenRouter (`apps/api/app/providers/`)
+- [x] `ProviderManager` with primary/fallback ordering and retry logic on 429/5xx/timeouts
+- [x] Six logical agents implemented (`analyzer`, `pattern_detector`, `solution_generator`, `complexity_analyzer`, `explanation_generator`, `learning_recommender`) with Pydantic output validation
+- [x] `OrchestrationService` and `OrchestrationContext` with conditional skipping and confidence feedback loop
+- [x] `POST /api/v1/problems/{id}/analyze-full` endpoint
+
+### Incomplete Tasks
+- [ ] Fix duplicate `AgentRun` (`run2`) creation in `OrchestrationService.analyze_problem`
+- [ ] Populate `input_tokens` and `output_tokens` in `AgentRun` records
+- [ ] Implement persistent analysis caching by `(problem_id, model, prompt_version)` (HLD V2.0 §6.3)
+- [ ] Move Gemini API key from URL query parameter to `x-goog-api-key` header
+- [ ] Verify live inference against configured free-tier provider(s)
+
+### Blockers
+- No AI provider API keys configured in local `.env` on the new machine.
+
+### Dependencies
+- Phase 1 backend & database operational; valid `GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY`.
+
+### Next Executable Action
+- Fix the duplicate `run2` tracking and token logging in `apps/api/app/services/orchestration.py`, then test `/api/v1/problems/{id}/analyze-full` with a valid provider key.
+
+### Acceptance Criteria
+- `/api/v1/problems/{id}/analyze-full` completes end-to-end, persists analysis/patterns/solutions/agent_runs, and caches repeated requests.
+
+---
+
+## PHASE 3: Frontend
+
+### Completed Tasks
+- [x] Next.js 14 + React 18 + TypeScript + Tailwind CSS initialized (`apps/web/`)
+- [x] Pages scaffolded: `/`, `/login`, `/register`, `/dashboard`, `/problems`, `/problems/new`, `/problems/[id]`, `/analytics`
+- [x] `lib/api.ts` and `hooks/useApi.ts` implemented for FastAPI communication with Bearer JWT
+- [x] `useAuth.ts` updated to call custom JWT backend endpoints
+
+### Incomplete Tasks
+- [ ] Migrate `dashboard/page.tsx`, `problems/page.tsx`, `problems/new/page.tsx`, and `problems/[id]/page.tsx` off `getSupabase()` to `lib/api.ts`
+- [ ] Add URL ingestion UI on `/problems/new` wired to `POST /api/v1/ingest/url`
+- [ ] Add `/analytics` navigation link in `Navbar.tsx`
+- [ ] Add missing HLD V2.0 views (Pattern Library, Revision Manager, Settings) — post-MVP if deferred
+- [ ] Run `npm run lint` and `npm run build` after `npm install`
+
+### Blockers
+- `node_modules` not installed on this machine.
+- Core pages (`dashboard`, `problems`, `problems/new`, `problems/[id]`) still rely on `getSupabase()` / `supabase.auth.getSession()`, which breaks under custom JWT auth.
+
+### Dependencies
+- Phase 0 (`npm install`) and Phase 1 (fixed `/api/v1/auth/*` endpoints).
+
+### Next Executable Action
+- Run `npm install` in `apps/web`, then refactor `dashboard`, `problems`, `problems/new`, and `problems/[id]` to use `lib/api.ts`.
+
+### Acceptance Criteria
+- `npm run lint` and `npm run build` pass with zero errors.
+- Users can register, log in, create/import problems, trigger AI analysis, view solutions, and view analytics without `getSupabase()`.
+
+---
+
+## PHASE 4: Integration
+
+### Completed Tasks
+- [x] `analytics/page.tsx` integrated with `/api/v1/analytics*`
+- [x] `useAuth.ts` integrated with `/api/v1/auth/*` (pending backend prefix fix)
+- [x] Backend modules for URL ingestion (`/api/v1/ingest/url`), Docker sandbox (`/api/v1/execute`), and test generation (`/api/v1/testing/*`) implemented
+
+### Incomplete Tasks
+- [ ] End-to-end verification of Auth -> Problem CRUD -> AI Analysis -> Learning Record -> Analytics flow
+- [ ] Frontend integration for URL ingestion (`/api/v1/ingest/url`)
+- [ ] Align `apps/web/playwright.config.ts` (`localhost:3002` vs `localhost:3000`) and run E2E tests
+- [ ] Docker sandbox integration (blocked on machines without Docker)
+
+### Blockers
+- Split-brain auth/data layer between `useAuth.ts` (FastAPI JWT) and problem/dashboard pages (`getSupabase()`).
+- Backend double `/api/v1` auth prefix.
+
+### Dependencies
+- Phases 1, 2, and 3 completed.
+
+### Next Executable Action
+- Complete P0-1 through P0-6, then run an end-to-end smoke test across frontend and backend locally.
+
+### Acceptance Criteria
+- Full user journey works locally without browser console errors or 404/500 API responses.
+
+---
+
+## PHASE 5: Deployment
+
+### Completed Tasks
+- [x] `apps/web/vercel.json` created
+- [x] `apps/api/Dockerfile` created
+
+### Incomplete Tasks
+- [ ] Fix `apps/api/Dockerfile` `CMD` syntax (`--host`, `--port`)
+- [ ] Update `apps/web/vercel.json` to remove obsolete Supabase env vars
+- [ ] Deploy backend to Railway and configure production env vars (`JWT_SECRET_KEY`, `CORS_ORIGINS`, `SUPABASE_DB_URL`, AI keys)
+- [ ] Deploy frontend to Vercel with `NEXT_PUBLIC_API_URL` pointing to Railway
+- [ ] Verify production health, auth, and persistence
+
+### Blockers
+- Broken `Dockerfile` CMD.
+- Unsecured RLS policies and default `JWT_SECRET_KEY`.
+- No verified local build on current machine yet.
+
+### Dependencies
+- Phase 4 integration verified locally.
+
+### Next Executable Action
+- Fix `apps/api/Dockerfile` and `apps/web/vercel.json` after local stabilization.
+
+### Acceptance Criteria
+- Railway `/health` returns 200 over HTTPS; Vercel frontend authenticates and persists data to Supabase PostgreSQL.
+
+---
+
+## PHASE 6: Testing and Stabilization
+
+### Completed Tasks
+- [x] Backend test files written (`tests/test_phase0.py`, `test_database.py`, `test_ai_providers.py`, `test_integration.py`, `test_deferred_features.py`)
+- [x] Playwright E2E test suite scaffolded (`apps/web/tests/e2e/*.test.ts`)
+
+### Incomplete Tasks
+- [ ] Install `pytest` and run full backend test suite on current machine
+- [ ] Fix `test_database.py` (avoid top-level DB connection on import) and `test_integration.py` (create `Profile` before `Problem` to satisfy FK)
+- [ ] Run Playwright E2E suite against running local frontend + backend
+- [ ] Verify user data isolation and security hardening (strong `JWT_SECRET_KEY`, restricted `CORS_ORIGINS`, RLS lockdown)
+
+### Blockers
+- `pytest` and Playwright not installed on current machine (`node_modules` and `.venv` absent).
+
+### Dependencies
+- Phases 0–4 complete.
+
+### Next Executable Action
+- After Phase 0 setup, run `pytest` in `apps/api` and record exact pass/fail baseline.
+
+### Acceptance Criteria
+- 100% of backend unit/integration tests pass (with Docker tests clearly skipped if Docker is unavailable).
+- Frontend `tsc --noEmit`, `npm run lint`, `npm run build`, and Playwright E2E tests pass.

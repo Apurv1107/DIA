@@ -1,29 +1,44 @@
 """Phase 1: Database integration tests against real Supabase PostgreSQL."""
+import pytest
 from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from app.main import app
 from app.database.session import SessionLocal, engine
-from app.database.session import Base
 from app.models import Problem, Profile, ProblemAnalysis, Solution, LearningRecord  # noqa: F401
-from app.core.security import verify_token
 from app.core.config import settings
 
-# Ensure all tables exist (idempotent)
-Base.metadata.create_all(engine)
-
-# Add email and password_hash columns to profiles if they don't exist
-db = SessionLocal()
-try:
-    db.execute(text("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email TEXT UNIQUE"))
-    db.execute(text("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS password_hash TEXT"))
-    db.commit()
-except Exception:
-    db.rollback()
-finally:
-    db.close()
+pytestmark = pytest.mark.skipif(
+    engine is None,
+    reason="DATABASE_URL not configured",
+)
 
 client = TestClient(app)
+_CREATED_USER_IDS = []
+
+
+def _create_profile(user_id: str) -> None:
+    db = SessionLocal()
+    try:
+        existing = db.query(Profile).filter(Profile.id == user_id).first()
+        if not existing:
+            db.add(Profile(id=user_id, email=f"dbtest_{user_id}@example.com", password_hash="hashed_pw"))
+            db.commit()
+            _CREATED_USER_IDS.append(user_id)
+    finally:
+        db.close()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def cleanup_test_profiles():
+    yield
+    if SessionLocal is not None and _CREATED_USER_IDS:
+        db = SessionLocal()
+        try:
+            db.query(Profile).filter(Profile.id.in_(_CREATED_USER_IDS)).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
 
 
 # ---------------------------------------------------------------------------
@@ -33,11 +48,11 @@ client = TestClient(app)
 def _make_token(user_id: str) -> str:
     """Create a JWT for tests using the same secret key as auth module."""
     from jose import jwt
-    from app.core.config import settings
     return jwt.encode({"sub": user_id}, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 
 def _auth_headers(user_id: str):
+    _create_profile(user_id)
     return {"Authorization": f"Bearer {_make_token(user_id)}"}
 
 
@@ -182,15 +197,6 @@ def test_me_endpoint():
     user_id = str(uuid4())
     headers = _auth_headers(user_id)
 
-    # Create a profile for this user first (since we no longer auto-create)
-    db = SessionLocal()
-    try:
-        profile = Profile(id=user_id, email=f"{user_id}@example.com", password_hash="dummy")
-        db.add(profile)
-        db.commit()
-    finally:
-        db.close()
-
     resp = client.get("/api/v1/me", headers=headers)
     assert resp.status_code == 200, resp.text
     data = resp.json()
@@ -201,7 +207,7 @@ def test_me_endpoint():
 def test_missing_auth_rejected():
     """Test that requests without auth are rejected."""
     resp = client.get("/api/v1/me")
-    assert resp.status_code == 403, resp.text  # HTTPBearer requires credentials
+    assert resp.status_code in (401, 403), resp.text  # FastAPI HTTPBearer returns 401 (or 403 in older versions)
     print("PASS: Missing auth rejected")
 
 

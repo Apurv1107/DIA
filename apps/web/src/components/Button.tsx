@@ -8,6 +8,7 @@ export function Button({
   variant = 'primary',
   size = 'md',
   disabled = false,
+  type = 'button',
   href,
   ...props
 }: {
@@ -16,10 +17,12 @@ export function Button({
   variant?: 'primary' | 'outline' | 'ghost'
   size?: 'sm' | 'md' | 'lg'
   disabled?: boolean
+  type?: 'button' | 'submit' | 'reset'
   href?: string
   [key: string]: unknown
 }) {
-  const base = 'rounded-md font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none'
+  const base =
+    'inline-flex items-center justify-center rounded-md font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none'
   const variants = {
     primary: 'bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-300',
     outline: 'border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:bg-gray-100',
@@ -45,6 +48,7 @@ export function Button({
 
   return (
     <button
+      type={type}
       className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
       disabled={disabled}
       {...props}
