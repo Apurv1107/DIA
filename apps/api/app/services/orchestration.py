@@ -490,6 +490,22 @@ class OrchestrationService:
                     db.add(cpp_sol)
                     persisted_solutions.extend([py_sol, cpp_sol])
 
+                    if getattr(approach, "rust_code", "").strip():
+                        rs_sol = Solution(
+                            problem_id=problem_id,
+                            user_id=user_id,
+                            approach_type=approach.approach_type,
+                            language="rust",
+                            source_code=approach.rust_code,
+                            explanation=approach.description,
+                            time_complexity=approach.time_complexity,
+                            space_complexity=approach.space_complexity,
+                            correctness_notes=approach.correctness_notes,
+                            is_ai_generated=True,
+                        )
+                        db.add(rs_sol)
+                        persisted_solutions.append(rs_sol)
+
                 db.commit()
                 for s in persisted_solutions:
                     db.refresh(s)

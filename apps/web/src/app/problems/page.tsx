@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
+import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { Problem } from '@/types'
 
@@ -31,8 +32,13 @@ export default function ProblemsPage() {
     <div className="min-h-screen">
       <Navbar />
       <div className="max-w-7xl mx-auto px-6 py-8">
-        <div className="flex justify-between items-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Problem Explorer</h1>
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-8">
+          <div>
+            <div className="text-xs font-mono font-bold text-[var(--dia-accent)] uppercase">
+              Interactive Study Nodes
+            </div>
+            <h1 className="text-3xl font-extrabold">Problem Explorer</h1>
+          </div>
           <Button variant="primary" href="/problems/new">
             Import Problem
           </Button>
@@ -40,68 +46,75 @@ export default function ProblemsPage() {
 
         {loading ? (
           <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
           </div>
         ) : problems.length === 0 ? (
-          <div className="text-center py-20">
-            <h3 className="text-gray-500 text-lg">No problems yet</h3>
-            <Button variant="primary">
-              <a href="/problems/new" className="text-white">
-                Import your first problem
-              </a>
+          <MotionCard className="p-12 text-center max-w-lg mx-auto">
+            <h3 className="text-[var(--dia-muted)] text-lg font-semibold mb-4">No problems yet</h3>
+            <Button variant="primary" href="/problems/new">
+              Import your first problem
             </Button>
-          </div>
+          </MotionCard>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-200 bg-gray-50">
-                  <th className="px-4 py-3 text-sm font-semibold text-gray-600">Title</th>
-                  <th className="px-4 py-3 text-sm font-semibold text-gray-600">Platform</th>
-                  <th className="px-4 py-3 text-sm font-semibold text-gray-600">Difficulty</th>
-                  <th className="px-4 py-3 text-sm font-semibold text-gray-600">Created</th>
-                  <th className="px-4 py-3 text-sm font-semibold text-gray-600">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {problems.map((p) => (
-                  <tr key={p.id} className="border-b border-gray-100 hover:bg-gray-50">
-                    <td className="px-4 py-3">
-                      <a href={`/problems/${p.id}`} className="font-medium text-blue-600 hover:underline">
-                        {p.title}
-                      </a>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">{p.platform || '—'}</td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        p.difficulty === 'easy' ? 'bg-green-100 text-green-700' :
-                        p.difficulty === 'medium' ? 'bg-yellow-100 text-yellow-700' :
-                        p.difficulty === 'hard' ? 'bg-red-100 text-red-700' :
-                        'bg-gray-100 text-gray-600'
-                      }`}>
-                        {p.difficulty || '—'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {new Date(p.created_at).toLocaleDateString()}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        href={`/problems/${p.id}`}
-                        className="mr-2"
-                      >
-                        View
-                      </Button>
-                      <Button variant="ghost" size="sm" href={`/problems/${p.id}/analyze`}>
-                        Analyze
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {problems.map((p) => (
+              <MotionCard key={p.id} className="p-5 flex flex-col justify-between space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)]">
+                      {p.platform || 'custom'}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold capitalize ${
+                        p.difficulty === 'easy'
+                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                          : p.difficulty === 'medium'
+                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            : p.difficulty === 'hard'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                              : 'bg-[var(--dia-sub)] text-[var(--dia-muted)]'
+                      }`}
+                    >
+                      {p.difficulty || 'medium'}
+                    </span>
+                  </div>
+
+                  <a
+                    href={`/problems/${p.id}`}
+                    className="block text-base font-bold text-[var(--dia-fg)] hover:text-[var(--dia-accent)] transition-colors line-clamp-2"
+                  >
+                    {p.title}
+                  </a>
+
+                  {p.tags && p.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {p.tags.slice(0, 4).map((t, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--dia-sub)] text-[var(--dia-muted)]"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-[var(--dia-border-subtle)] flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono text-[var(--dia-muted)]">
+                    {new Date(p.created_at).toLocaleDateString()}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" href={`/problems/${p.id}`}>
+                      View
+                    </Button>
+                    <Button variant="primary" size="sm" href={`/problems/${p.id}/analyze`}>
+                      Analyze
+                    </Button>
+                  </div>
+                </div>
+              </MotionCard>
+            ))}
           </div>
         )}
       </div>

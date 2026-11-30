@@ -45,9 +45,18 @@ class SolutionApproach(BaseModel):
     """A single solution approach."""
     approach_type: str = Field(..., description="brute_force / optimized / optimal")
     description: str = Field(..., description="High-level description of the approach")
+    bottleneck: str = Field(
+        default="",
+        description="What specific repeated work or memory bottleneck limits this stage (or 'Optimal bound reached' for optimal)",
+    )
+    mental_leap: str = Field(
+        default="",
+        description="The Socratic question or key observation that teaches a student how to jump from this stage to the next better approach",
+    )
     algorithm_steps: List[str] = Field(default_factory=list, description="Step-by-step algorithm")
     python_code: str = Field(..., description="Python implementation")
     cpp_code: str = Field(..., description="C++ implementation")
+    rust_code: str = Field(default="", description="Idiomatic Rust implementation")
     time_complexity: str = Field(..., description="Time complexity (Big O)")
     space_complexity: str = Field(..., description="Space complexity (Big O)")
     correctness_notes: str = Field(..., description="Why this approach is correct")

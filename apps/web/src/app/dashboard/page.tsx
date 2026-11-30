@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
+import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { Problem, LearningRecord } from '@/types'
@@ -53,8 +54,13 @@ export default function Dashboard() {
     <div className="min-h-screen">
       <Navbar />
       <div className="max-w-7xl mx-auto px-6 py-8">
-        <div className="flex justify-between items-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-8">
+          <div>
+            <div className="text-xs font-mono font-bold text-[var(--dia-accent)] uppercase">
+              DSA Command Center
+            </div>
+            <h1 className="text-3xl font-extrabold">Dashboard</h1>
+          </div>
           <div className="flex flex-wrap gap-2">
             {user?.id && (
               <Button variant="outline" href={`/portfolio/${user.id}`}>
@@ -71,45 +77,63 @@ export default function Dashboard() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
-            <div className="text-gray-500 text-sm font-medium mb-1">Total Problems</div>
-            <div className="text-3xl font-bold">{stats.totalProblems}</div>
-          </div>
-          <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
-            <div className="text-gray-500 text-sm font-medium mb-1">AI Analyses</div>
-            <div className="text-3xl font-bold">{stats.totalAnalyses}</div>
-          </div>
-          <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
-            <div className="text-gray-500 text-sm font-medium mb-1">Independently Solved</div>
-            <div className="text-3xl font-bold">{stats.solvedIndependently}</div>
-          </div>
-          <div className="bg-white p-6 rounded-lg shadow border border-gray-200">
-            <div className="text-gray-500 text-sm font-medium mb-1">Success Rate</div>
-            <div className="text-3xl font-bold">{stats.successRate}%</div>
-          </div>
+          <MotionCard className="p-6">
+            <div className="text-[var(--dia-muted)] text-xs font-mono uppercase font-semibold mb-1">
+              Total Problems
+            </div>
+            <div className="text-3xl font-extrabold font-mono text-[var(--dia-accent)]">
+              {stats.totalProblems}
+            </div>
+          </MotionCard>
+
+          <MotionCard className="p-6">
+            <div className="text-[var(--dia-muted)] text-xs font-mono uppercase font-semibold mb-1">
+              AI Analyses
+            </div>
+            <div className="text-3xl font-extrabold font-mono">{stats.totalAnalyses}</div>
+          </MotionCard>
+
+          <MotionCard className="p-6">
+            <div className="text-[var(--dia-muted)] text-xs font-mono uppercase font-semibold mb-1">
+              Independently Solved
+            </div>
+            <div className="text-3xl font-extrabold font-mono text-emerald-400">
+              {stats.solvedIndependently}
+            </div>
+          </MotionCard>
+
+          <MotionCard className="p-6">
+            <div className="text-[var(--dia-muted)] text-xs font-mono uppercase font-semibold mb-1">
+              Success Rate
+            </div>
+            <div className="text-3xl font-extrabold font-mono">{stats.successRate}%</div>
+          </MotionCard>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="bg-white rounded-lg shadow border border-gray-200 overflow-hidden">
-            <div className="p-4 border-b border-gray-200">
-              <h2 className="text-lg font-semibold">Recent Problems</h2>
+          <MotionCard className="overflow-hidden">
+            <div className="p-4 border-b border-[var(--dia-border-subtle)]">
+              <h2 className="text-lg font-bold">Recent Problems</h2>
             </div>
             <div className="p-4">
               {recentProblems.length === 0 ? (
-                <p className="text-gray-500 text-center py-4">No problems yet</p>
+                <p className="text-[var(--dia-muted)] text-center py-4 text-sm">No problems yet</p>
               ) : (
                 <ul className="space-y-3">
                   {recentProblems.map((p) => (
-                    <li key={p.id} className="flex justify-between items-start">
+                    <li
+                      key={p.id}
+                      className="flex justify-between items-start p-2.5 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)]"
+                    >
                       <div>
                         <a
                           href={`/problems/${p.id}`}
-                          className="font-medium text-blue-600 hover:underline"
+                          className="font-semibold text-[var(--dia-accent)] hover:underline"
                         >
                           {p.title}
                         </a>
-                        <div className="text-xs text-gray-500 mt-1">
-                          {p.platform} · {p.difficulty}
+                        <div className="text-xs font-mono text-[var(--dia-muted)] mt-1">
+                          {p.platform || 'custom'} · {p.difficulty || 'medium'}
                         </div>
                       </div>
                     </li>
@@ -117,29 +141,37 @@ export default function Dashboard() {
                 </ul>
               )}
             </div>
-          </div>
+          </MotionCard>
 
-          <div className="bg-white rounded-lg shadow border border-gray-200 overflow-hidden">
-            <div className="p-4 border-b border-gray-200">
-              <h2 className="text-lg font-semibold">Recent Activity</h2>
+          <MotionCard className="overflow-hidden">
+            <div className="p-4 border-b border-[var(--dia-border-subtle)]">
+              <h2 className="text-lg font-bold">Recent Activity</h2>
             </div>
             <div className="p-4">
               {recentLearning.length === 0 ? (
-                <p className="text-gray-500 text-center py-4">No activity yet</p>
+                <p className="text-[var(--dia-muted)] text-center py-4 text-sm">
+                  No activity recorded yet
+                </p>
               ) : (
                 <ul className="space-y-3">
-                  {recentLearning.map((r) => (
-                    <li key={r.id} className="flex justify-between items-center">
-                      <span className="text-sm">{r.status.replace(/_/g, ' ')}</span>
-                      <span className="text-xs text-gray-500">
-                        {r.confidence_rating ? `Confidence: ${r.confidence_rating}/5` : ''}
+                  {recentLearning.map((l) => (
+                    <li
+                      key={l.id}
+                      className="flex justify-between items-center p-2.5 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-xs"
+                    >
+                      <span className="font-mono font-semibold capitalize">
+                        {l.status.replace(/_/g, ' ')}
+                      </span>
+                      <span className="font-mono text-[var(--dia-muted)]">
+                        {l.external_verified ? '✓ Official AC · ' : ''}
+                        {l.hint_count} hints
                       </span>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
-          </div>
+          </MotionCard>
         </div>
       </div>
     </div>

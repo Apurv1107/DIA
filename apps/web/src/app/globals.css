@@ -2,8 +2,178 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Dark Default: Rust DP Matrix Arena */
+  --dia-bg: #0c0c0f;
+  --dia-surface: rgba(20, 20, 26, 0.84);
+  --dia-surface-solid: #14141a;
+  --dia-sub: rgba(12, 12, 16, 0.88);
+  --dia-border: rgba(249, 115, 22, 0.28);
+  --dia-border-subtle: rgba(255, 255, 255, 0.1);
+  --dia-fg: #f4f4f5;
+  --dia-muted: #a1a1aa;
+  --dia-accent: #f97316;
+  --dia-accent-strong: #ea580c;
+  --dia-emerald: #10b981;
+  --dia-card-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.7);
+  --dia-tile-glow: rgba(249, 115, 22, 0.42);
+  --dia-tile-glow-2: rgba(16, 185, 129, 0.28);
+}
+
+html.theme-vellum {
+  /* Light Mode: Oxide Spec Vellum */
+  --dia-bg: #f5f1e8;
+  --dia-surface: rgba(255, 253, 249, 0.88);
+  --dia-surface-solid: #fffdf9;
+  --dia-sub: rgba(239, 234, 224, 0.92);
+  --dia-border: #141210;
+  --dia-border-subtle: rgba(20, 18, 16, 0.22);
+  --dia-fg: #141210;
+  --dia-muted: #57534e;
+  --dia-accent: #c2410c;
+  --dia-accent-strong: #9a3412;
+  --dia-emerald: #047857;
+  --dia-card-shadow: 4px 4px 0px #141210;
+  --dia-tile-glow: rgba(234, 88, 12, 0.34);
+  --dia-tile-glow-2: rgba(217, 119, 6, 0.26);
+}
+
 @layer base {
   body {
-    @apply bg-gray-50 text-gray-900;
+    background-color: var(--dia-bg);
+    color: var(--dia-fg);
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
+}
+
+/* Harmonize legacy Tailwind light utility containers across subpages when in Rust DP Arena dark mode */
+html:not(.theme-vellum) .min-h-screen.bg-gray-50,
+html:not(.theme-vellum) .min-h-screen.bg-slate-50,
+html:not(.theme-vellum) .min-h-screen.bg-gray-100 {
+  background-color: transparent !important;
+  color: var(--dia-fg);
+}
+
+html.theme-vellum .min-h-screen.bg-gray-50,
+html.theme-vellum .min-h-screen.bg-slate-50,
+html.theme-vellum .min-h-screen.bg-gray-100 {
+  background-color: transparent !important;
+  color: var(--dia-fg);
+}
+
+html:not(.theme-vellum) .bg-white {
+  background-color: rgba(20, 20, 26, 0.86) !important;
+  color: #f4f4f5;
+  backdrop-filter: blur(10px);
+}
+
+html:not(.theme-vellum) .border-gray-200,
+html:not(.theme-vellum) .border-gray-100,
+html:not(.theme-vellum) .border-slate-200 {
+  border-color: rgba(249, 115, 22, 0.2) !important;
+}
+
+html.theme-vellum .bg-white {
+  background-color: rgba(255, 253, 249, 0.9) !important;
+  backdrop-filter: blur(8px);
+}
+
+html.theme-vellum .border-gray-200,
+html.theme-vellum .border-slate-200 {
+  border-color: rgba(20, 18, 16, 0.32) !important;
+}
+
+html:not(.theme-vellum) .text-gray-900,
+html:not(.theme-vellum) .text-gray-800 {
+  color: #f4f4f5 !important;
+}
+
+html:not(.theme-vellum) .text-gray-700,
+html:not(.theme-vellum) .text-gray-600 {
+  color: #d4d4d8 !important;
+}
+
+html:not(.theme-vellum) .text-gray-500 {
+  color: #a1a1aa !important;
+}
+
+html:not(.theme-vellum) input,
+html:not(.theme-vellum) textarea,
+html:not(.theme-vellum) select {
+  background-color: #0b0b0e !important;
+  color: #f4f4f5 !important;
+  border-color: rgba(249, 115, 22, 0.3) !important;
+}
+
+html.theme-vellum input,
+html.theme-vellum textarea,
+html.theme-vellum select {
+  background-color: #fffdf9 !important;
+  color: #141210 !important;
+  border-color: rgba(20, 18, 16, 0.45) !important;
+}
+
+/* Blurred glowing motion tiles inside MotionCard — strictly underneath readability veil */
+.dia-motion-card {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--dia-surface);
+  border: 1.5px solid var(--dia-border);
+  box-shadow: var(--dia-card-shadow);
+  transition: transform 0.2s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.dia-motion-card:hover {
+  border-color: var(--dia-accent);
+}
+
+.dia-motion-card-tiles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background-image:
+    radial-gradient(
+      210px circle at var(--mx, 50%) var(--my, 50%),
+      var(--dia-tile-glow),
+      var(--dia-tile-glow-2) 42%,
+      transparent 72%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(249, 115, 22, 0.14) 0px,
+      rgba(249, 115, 22, 0.14) 1px,
+      transparent 1px,
+      transparent 26px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(249, 115, 22, 0.14) 0px,
+      rgba(249, 115, 22, 0.14) 1px,
+      transparent 1px,
+      transparent 26px
+    );
+  filter: blur(10px);
+  transform: translate3d(calc((var(--nx, 0) * -6px)), calc((var(--ny, 0) * -6px)), 0) scale(1.04);
+}
+
+.dia-motion-card:hover .dia-motion-card-tiles {
+  opacity: 0.72;
+}
+
+.dia-motion-card-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--dia-surface);
+  opacity: 0.72;
+  backdrop-filter: blur(12px);
+}
+
+.dia-motion-card-content {
+  position: relative;
+  z-index: 2;
 }
