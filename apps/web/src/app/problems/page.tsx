@@ -2,16 +2,29 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { Problem } from '@/types'
 
+function getDifficultyPillStyle(difficulty?: string | null) {
+  switch ((difficulty || 'medium').toLowerCase()) {
+    case 'easy':
+      return 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
+    case 'hard':
+      return 'bg-rose-500/15 text-rose-500 border-rose-500/35'
+    default:
+      return 'bg-amber-500/15 text-amber-500 border-amber-500/35'
+  }
+}
+
 export default function ProblemsPage() {
   const [problems, setProblems] = useState<Problem[]>([])
   const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | 'easy' | 'medium' | 'hard'>('all')
 
   useEffect(() => {
     async function loadProblems() {
@@ -28,25 +41,76 @@ export default function ProblemsPage() {
     loadProblems()
   }, [])
 
+  const filteredProblems = useMemo(() => {
+    return problems.filter((p) => {
+      const matchesDiff =
+        difficultyFilter === 'all' ||
+        (p.difficulty || 'medium').toLowerCase() === difficultyFilter
+      const q = searchQuery.trim().toLowerCase()
+      if (!q) return matchesDiff
+      const inTitle = p.title.toLowerCase().includes(q)
+      const inPlatform = (p.platform || '').toLowerCase().includes(q)
+      const inTags = Array.isArray(p.tags) && p.tags.some((t) => t.toLowerCase().includes(q))
+      return matchesDiff && (inTitle || inPlatform || inTags)
+    })
+  }, [problems, searchQuery, difficultyFilter])
+
   return (
     <div className="min-h-screen">
       <Navbar />
-      <div className="max-w-7xl mx-auto px-6 py-8">
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-8">
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Header & Harmonized Controls */}
+        <div className="flex flex-col lg:flex-row justify-between lg:items-end gap-5 mb-7">
           <div>
-            <div className="text-xs font-mono font-bold text-[var(--dia-accent)] uppercase">
-              Interactive Study Nodes
+            <div className="inline-flex items-center gap-2 text-[11px] font-mono font-semibold tracking-wider text-[var(--dia-accent)] uppercase mb-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--dia-accent)]" />
+              Interactive Study Nodes · {problems.length} {problems.length === 1 ? 'Problem' : 'Problems'}
             </div>
-            <h1 className="text-3xl font-extrabold">Problem Explorer</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--dia-fg)]">
+              Problem Explorer
+            </h1>
+            <p className="text-sm text-[var(--dia-muted)] mt-1">
+              Open any study node to simulate states interactively, walk Brute Force &rarr; Optimal, or listen on the go.
+            </p>
           </div>
-          <Button variant="primary" href="/problems/new">
-            Import Problem
-          </Button>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {problems.length > 0 && (
+              <>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by title, tag, or judge..."
+                  className="px-3.5 py-2 rounded-lg text-xs font-sans border border-[var(--dia-border)] w-56 sm:w-64 outline-none focus:border-[var(--dia-accent)]"
+                />
+                <div className="inline-flex rounded-lg border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] p-1">
+                  {(['all', 'easy', 'medium', 'hard'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setDifficultyFilter(lvl)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
+                        difficultyFilter === lvl
+                          ? 'bg-orange-600 text-white'
+                          : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <Button variant="primary" href="/problems/new">
+              Import Problem
+            </Button>
+          </div>
         </div>
 
         {loading ? (
           <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
+            <div className="animate-spin rounded-full h-11 w-11 border-b-2 border-orange-500" />
           </div>
         ) : problems.length === 0 ? (
           <MotionCard className="p-12 text-center max-w-lg mx-auto">
@@ -55,66 +119,107 @@ export default function ProblemsPage() {
               Import your first problem
             </Button>
           </MotionCard>
+        ) : filteredProblems.length === 0 ? (
+          <MotionCard className="p-10 text-center max-w-lg mx-auto">
+            <h3 className="text-base font-semibold text-[var(--dia-fg)] mb-2">
+              No matching study nodes
+            </h3>
+            <p className="text-xs text-[var(--dia-muted)] mb-4">
+              Try clearing your search query or switching difficulty filters.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearchQuery('')
+                setDifficultyFilter('all')
+              }}
+            >
+              Reset Filters
+            </Button>
+          </MotionCard>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {problems.map((p) => (
-              <MotionCard key={p.id} className="p-5 flex flex-col justify-between space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)]">
-                      {p.platform || 'custom'}
-                    </span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold capitalize ${
-                        p.difficulty === 'easy'
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                          : p.difficulty === 'medium'
-                            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                            : p.difficulty === 'hard'
-                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                              : 'bg-[var(--dia-sub)] text-[var(--dia-muted)]'
-                      }`}
-                    >
-                      {p.difficulty || 'medium'}
-                    </span>
-                  </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 items-stretch">
+            {filteredProblems.map((p) => {
+              const tags = Array.isArray(p.tags) ? p.tags.filter(Boolean) : []
+              const visibleTags = tags.slice(0, 4)
+              const extraCount = Math.max(0, tags.length - 4)
 
-                  <a
-                    href={`/problems/${p.id}`}
-                    className="block text-base font-bold text-[var(--dia-fg)] hover:text-[var(--dia-accent)] transition-colors line-clamp-2"
-                  >
-                    {p.title}
-                  </a>
-
-                  {p.tags && p.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {p.tags.slice(0, 4).map((t, idx) => (
-                        <span
-                          key={idx}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--dia-sub)] text-[var(--dia-muted)]"
-                        >
-                          {t}
-                        </span>
-                      ))}
+              return (
+                <MotionCard
+                  key={p.id}
+                  className="p-5 flex flex-col justify-between min-h-[216px] rounded-2xl"
+                >
+                  <div className="flex flex-col gap-3">
+                    {/* Harmonized Metadata Row */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-mono font-medium uppercase tracking-wide bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)]">
+                        {p.platform || 'custom'}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-[11px] font-mono font-semibold capitalize ${getDifficultyPillStyle(
+                          p.difficulty
+                        )}`}
+                      >
+                        {p.difficulty || 'medium'}
+                      </span>
                     </div>
-                  )}
-                </div>
 
-                <div className="pt-3 border-t border-[var(--dia-border-subtle)] flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono text-[var(--dia-muted)]">
-                    {new Date(p.created_at).toLocaleDateString()}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" href={`/problems/${p.id}`}>
-                      View
-                    </Button>
-                    <Button variant="primary" size="sm" href={`/problems/${p.id}/analyze`}>
-                      Analyze
-                    </Button>
+                    {/* Crisp Aligned Title */}
+                    <a
+                      href={`/problems/${p.id}`}
+                      className="block text-[16px] font-semibold tracking-tight leading-snug text-[var(--dia-fg)] hover:text-[var(--dia-accent)] transition-colors line-clamp-2 min-h-[2.75rem]"
+                    >
+                      {p.title}
+                    </a>
+
+                    {/* Uniform Topic Chips Row */}
+                    <div className="flex flex-wrap items-center gap-1.5 min-h-[1.75rem]">
+                      {visibleTags.length > 0 ? (
+                        <>
+                          {visibleTags.map((t, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)]"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                          {extraCount > 0 && (
+                            <span className="text-[11px] font-mono text-[var(--dia-muted)] px-1">
+                              +{extraCount}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)] opacity-75">
+                          algorithmic practice
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </MotionCard>
-            ))}
+
+                  {/* Balanced Card Footer */}
+                  <div className="pt-3.5 mt-4 border-t border-[var(--dia-border-subtle)] flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono text-[var(--dia-muted)]">
+                      {new Date(p.created_at).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="sm" href={`/problems/${p.id}`}>
+                        View
+                      </Button>
+                      <Button variant="primary" size="sm" href={`/problems/${p.id}/analyze`}>
+                        Analyze
+                      </Button>
+                    </div>
+                  </div>
+                </MotionCard>
+              )
+            })}
           </div>
         )}
       </div>
