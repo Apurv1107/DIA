@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Button } from './Button'
 import { MotionCard } from './MotionCard'
 import { post } from '@/lib/api'
@@ -35,7 +35,7 @@ interface VisualEdge {
   directed?: boolean
 }
 
-interface VisualStep {
+export interface VisualStep {
   step: number
   title: string
   narration: string
@@ -72,181 +72,110 @@ export interface VisualTrace {
 function getNodeColors(state?: string) {
   switch (state) {
     case 'current':
-      return { fill: '#2563eb', stroke: '#1d4ed8', text: '#ffffff', pulse: true }
+      return { fill: '#ea580c', stroke: '#fdba74', text: '#ffffff', pulse: true }
     case 'optimal':
-      return { fill: '#10b981', stroke: '#047857', text: '#ffffff', pulse: false }
+      return { fill: '#059669', stroke: '#6ee7b7', text: '#ffffff', pulse: false }
     case 'frontier':
-      return { fill: '#fef3c7', stroke: '#f59e0b', text: '#92400e', pulse: false }
+      return { fill: '#78350f', stroke: '#f59e0b', text: '#fef3c7', pulse: false }
     case 'visited':
-      return { fill: '#e0e7ff', stroke: '#6366f1', text: '#312e81', pulse: false }
+      return { fill: '#27272a', stroke: '#f97316', text: '#fed7aa', pulse: false }
     default:
-      return { fill: '#f8fafc', stroke: '#94a3b8', text: '#334155', pulse: false }
+      return { fill: '#18181f', stroke: '#52525b', text: '#e4e4e7', pulse: false }
   }
 }
 
 export function AlgorithmVisualizer({
   problemId,
-  initialTrace = null,
-  initialAudio = null,
+  trace: controlledTrace,
+  onTraceLoaded,
+  stepIdx: controlledStepIdx,
+  onStepIdxChange,
+  externalPauseSignal = 0,
 }: {
   problemId: string
-  initialTrace?: VisualTrace | null
-  initialAudio?: AudioExplainer | null
+  trace?: VisualTrace | null
+  onTraceLoaded?: (trace: VisualTrace) => void
+  stepIdx?: number
+  onStepIdxChange?: (idx: number) => void
+  externalPauseSignal?: number
 }) {
-  const [trace, setTrace] = useState<VisualTrace | null>(initialTrace)
+  const [internalTrace, setInternalTrace] = useState<VisualTrace | null>(controlledTrace || null)
+  const [internalStepIdx, setInternalStepIdx] = useState(0)
+
+  const trace = controlledTrace !== undefined ? controlledTrace : internalTrace
+  const stepIdx = controlledStepIdx !== undefined ? controlledStepIdx : internalStepIdx
+
+  function updateTrace(next: VisualTrace) {
+    setInternalTrace(next)
+    onTraceLoaded?.(next)
+  }
+
+  function updateStepIdx(nextOrUpdater: number | ((prev: number) => number)) {
+    const resolved =
+      typeof nextOrUpdater === 'function' ? nextOrUpdater(stepIdx) : nextOrUpdater
+    setInternalStepIdx(resolved)
+    onStepIdxChange?.(resolved)
+  }
+
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-
-  const [stepIdx, setStepIdx] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speedMs, setSpeedMs] = useState(1400)
   const [quizMode, setQuizMode] = useState(true)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string>>({})
-
   const [customInput, setCustomInput] = useState('')
 
-  // Phase C: DIA Pulse 2-Speaker Synced Audio Explainer state
-  const [audioExplainer, setAudioExplainer] = useState<AudioExplainer | null>(initialAudio)
-  const [loadingAudio, setLoadingAudio] = useState(false)
-  const [activeTurnIdx, setActiveTurnIdx] = useState<number | null>(null)
-  const [audioPlaying, setAudioPlaying] = useState(false)
-  const [audioRate, setAudioRate] = useState<number>(1.0)
-  const audioElRef = useRef<HTMLAudioElement | null>(null)
-  const playbackRunId = useRef<number>(0)
+  // Interactive element inspection & resizable canvas height
+  const [inspectedItem, setInspectedItem] = useState<string | null>(null)
+  const [stageMinHeight, setStageMinHeight] = useState<number>(250)
 
   useEffect(() => {
-    return () => {
-      playbackRunId.current += 1
-      if (audioElRef.current) {
-        audioElRef.current.pause()
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel()
-      }
+    if (externalPauseSignal > 0) {
+      setPlaying(false)
     }
-  }, [])
-
-  function stopAudioPlayback() {
-    playbackRunId.current += 1
-    setAudioPlaying(false)
-    setActiveTurnIdx(null)
-    if (audioElRef.current) {
-      audioElRef.current.pause()
-      audioElRef.current = null
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel()
-    }
-  }
-
-  async function playTurnSequence(explainerData: AudioExplainer, startTurn = 0) {
-    stopAudioPlayback()
-    const runId = playbackRunId.current
-    setPlaying(false)
-    setAudioPlaying(true)
-
-    const turns = explainerData.turns || []
-    for (let i = startTurn; i < turns.length; i++) {
-      if (playbackRunId.current !== runId) break
-      const turn = turns[i]
-      setActiveTurnIdx(i)
-      setStepIdx(turn.step_index)
-
-      await new Promise<void>((resolve) => {
-        if (turn.audio_url) {
-          const audio = new Audio(turn.audio_url)
-          audio.playbackRate = audioRate
-          audioElRef.current = audio
-          audio.onended = () => resolve()
-          audio.onerror = () => resolve()
-          audio.play().catch(() => resolve())
-        } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          const utter = new SpeechSynthesisUtterance(turn.text)
-          utter.rate = audioRate
-          utter.pitch = turn.speaker === 'Alex' ? 0.95 : 1.1
-          utter.onend = () => resolve()
-          utter.onerror = () => resolve()
-          window.speechSynthesis.speak(utter)
-        } else {
-          setTimeout(resolve, 2500)
-        }
-      })
-    }
-
-    if (playbackRunId.current === runId) {
-      setAudioPlaying(false)
-      setActiveTurnIdx(null)
-    }
-  }
-
-  async function generateAndPlayAudio(force = false) {
-    setLoadingAudio(true)
-    setError('')
-    try {
-      const data = await post<AudioExplainer>(
-        `/api/v1/problems/${problemId}/audio-explainer${force ? '?force=true' : ''}`,
-        {}
-      )
-      if (data.visual_trace && !trace) {
-        setTrace(data.visual_trace)
-      }
-      setAudioExplainer(data)
-      setLoadingAudio(false)
-      void playTurnSequence(data, 0)
-    } catch (err: any) {
-      setError(err.message || 'Failed to generate 2-speaker audio explainer')
-      setLoadingAudio(false)
-    }
-  }
-
-  useEffect(() => {
-    if (initialTrace && !trace) {
-      setTrace(initialTrace)
-      setStepIdx(0)
-    }
-  }, [initialTrace])
+  }, [externalPauseSignal])
 
   const steps = trace?.steps || []
-  const currentStep: VisualStep | undefined = steps[Math.min(stepIdx, Math.max(0, steps.length - 1))]
+  const clampedStepIdx = Math.min(stepIdx, Math.max(0, steps.length - 1))
+  const currentStep: VisualStep | undefined = steps[clampedStepIdx]
 
-  // Auto-advance timer when playing
   useEffect(() => {
     if (!playing || !trace || steps.length === 0) return
 
-    // Pause automatically if Quiz Mode is active and current step has an unanswered quiz
     if (
       quizMode &&
       currentStep?.quiz_question &&
       Array.isArray(currentStep.quiz_options) &&
       currentStep.quiz_options.length > 0 &&
-      !selectedAnswers[stepIdx]
+      !selectedAnswers[clampedStepIdx]
     ) {
       setPlaying(false)
       return
     }
 
-    if (stepIdx >= steps.length - 1) {
+    if (clampedStepIdx >= steps.length - 1) {
       setPlaying(false)
       return
     }
 
     const timer = setTimeout(() => {
-      setStepIdx((s) => Math.min(steps.length - 1, s + 1))
+      updateStepIdx((s) => Math.min(steps.length - 1, s + 1))
     }, speedMs)
     return () => clearTimeout(timer)
-  }, [playing, stepIdx, steps.length, speedMs, quizMode, currentStep, selectedAnswers, trace])
+  }, [playing, clampedStepIdx, steps.length, speedMs, quizMode, currentStep, selectedAnswers, trace])
 
   async function runSimulation(opts?: { custom?: string; force?: boolean }) {
     setLoading(true)
     setError('')
     setPlaying(false)
+    setInspectedItem(null)
     try {
       const data = await post<VisualTrace>(`/api/v1/problems/${problemId}/visualize`, {
         custom_input: opts?.custom?.trim() || null,
         force: Boolean(opts?.force),
       })
-      setTrace(data)
-      setStepIdx(0)
+      updateTrace(data)
+      updateStepIdx(0)
       setSelectedAnswers({})
     } catch (err: any) {
       setError(err.message || 'Failed to generate visual simulation')
@@ -255,17 +184,32 @@ export function AlgorithmVisualizer({
     }
   }
 
+  function handleCanvasResizeMouseDown(e: React.MouseEvent) {
+    e.preventDefault()
+    const startY = e.clientY
+    const startH = stageMinHeight
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.min(620, Math.max(180, startH + (ev.clientY - startY)))
+      setStageMinHeight(next)
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   // Compute radial coordinates for Graph nodes or layered coordinates for Tree nodes
   const nodePositions = useMemo(() => {
     const pos: Record<string, { x: number; y: number }> = {}
     const nodes = trace?.nodes || []
     if (nodes.length === 0) return pos
 
-    const width = 620
+    const width = 660
     const height = 310
 
     if (trace?.visualizer_type === 'tree') {
-      // Build depth levels from parent_id or edges
       const childrenMap: Record<string, string[]> = {}
       const hasParent = new Set<string>()
       nodes.forEach((n) => {
@@ -306,7 +250,6 @@ export function AlgorithmVisualizer({
         }
         queue = nextQ
       }
-      // Catch any disconnected nodes
       const leftover = nodes.filter((n) => !visited.has(n.id)).map((n) => n.id)
       if (leftover.length > 0) levels.push(leftover)
 
@@ -321,10 +264,9 @@ export function AlgorithmVisualizer({
       return pos
     }
 
-    // Circular / elliptical graph layout
     const cx = width / 2
     const cy = height / 2
-    const rx = Math.min(220, Math.max(110, nodes.length * 32))
+    const rx = Math.min(235, Math.max(115, nodes.length * 32))
     const ry = 112
     nodes.forEach((n, idx) => {
       const angle = -Math.PI / 2 + (2 * Math.PI * idx) / nodes.length
@@ -338,39 +280,27 @@ export function AlgorithmVisualizer({
 
   if (!trace && !loading) {
     return (
-      <MotionCard className="p-6">
+      <MotionCard className="p-6 rounded-2xl">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
           <div>
-            <span className="inline-block px-2.5 py-0.5 rounded-full bg-orange-500/15 text-[var(--dia-accent)] border border-[var(--dia-border)] font-mono text-[11px] font-bold uppercase mb-1.5">
-              Interactive Visual Simulation &amp; Voice Coach
+            <span className="inline-block px-2.5 py-0.5 rounded-md bg-orange-500/15 text-[var(--dia-accent)] border border-[var(--dia-border)] font-mono text-[11px] font-semibold uppercase mb-1.5">
+              Interactive Visual Simulation Stage
             </span>
-            <h2 className="text-lg font-extrabold">
-              Play the Algorithm Step-by-Step &amp; Listen Easy On-the-Go
+            <h2 className="text-lg font-bold text-[var(--dia-fg)]">
+              Simulate Array, Graph, Tree, or DP States Step-by-Step
             </h2>
-            <p className="text-xs text-[var(--dia-muted)] mt-0.5 max-w-xl leading-relaxed">
-              Launches a fun interactive Graph, Tree, Sliding-Window Array, or 2D DP Grid state machine synchronized with easy everyday-English voice coaching and active-recall checkpoints.
+            <p className="text-xs text-[var(--dia-muted)] mt-1 max-w-xl leading-relaxed">
+              Click cells &amp; nodes to inspect live state transitions, test custom inputs, and resize the simulation canvas to fit your screen.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={loadingAudio}
-              onClick={() => generateAndPlayAudio(false)}
-            >
-              {loadingAudio ? 'Synthesizing Voices...' : '🎧 90s Audio + Visual Walkthrough'}
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => runSimulation()}
-            >
+            <Button type="button" variant="primary" onClick={() => runSimulation()}>
               Launch Interactive Simulator
             </Button>
           </div>
         </div>
         {error && (
-          <p className="mt-3 text-xs text-red-400 bg-red-500/10 p-2 rounded border border-red-500/30">
+          <p className="mt-3 text-xs text-rose-400 bg-rose-500/10 p-2.5 rounded-lg border border-rose-500/30">
             {error}
           </p>
         )}
@@ -380,9 +310,9 @@ export function AlgorithmVisualizer({
 
   if (loading) {
     return (
-      <MotionCard className="p-8 text-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-orange-500 mx-auto mb-3"></div>
-        <p className="text-sm font-bold">
+      <MotionCard className="p-8 text-center rounded-2xl">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-orange-500 mx-auto mb-3" />
+        <p className="text-sm font-bold text-[var(--dia-fg)]">
           Building Interactive Simulation State Machine...
         </p>
         <p className="text-xs text-[var(--dia-muted)] mt-1">
@@ -396,32 +326,58 @@ export function AlgorithmVisualizer({
 
   const activeEdgesSet = new Set(currentStep.active_edges || [])
   const auxEntries = Object.entries(currentStep.auxiliary_state || {})
-  const chosenQuizAnswer = selectedAnswers[stepIdx]
+  const chosenQuizAnswer = selectedAnswers[clampedStepIdx]
 
   return (
-    <div
+    <MotionCard
       data-testid="algorithm-visualizer"
-      className="dia-motion-card rounded-xl overflow-hidden"
+      className="rounded-2xl overflow-hidden"
     >
-      {/* Top Header */}
-      <div className="bg-[#121010] text-zinc-100 border-b border-orange-500/30 px-5 py-3.5 flex flex-wrap justify-between items-center gap-3">
+      {/* Top Stage Header */}
+      <div className="px-5 py-3.5 bg-[var(--dia-sub)] border-b border-[var(--dia-border-subtle)] flex flex-wrap justify-between items-center gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded bg-orange-600 text-white font-mono text-[11px] font-bold uppercase tracking-wide">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-md bg-orange-600 text-white font-mono text-[11px] font-semibold uppercase tracking-wide">
               {trace.visualizer_type.replace('_', ' ')} Simulator
             </span>
-            <span className="text-xs text-orange-200 font-semibold">{trace.pattern_name}</span>
+            <span className="text-xs text-[var(--dia-fg)] font-semibold">
+              {trace.pattern_name}
+            </span>
           </div>
-          <p className="text-xs text-zinc-400 font-mono mt-1">Input: {trace.input_summary}</p>
+          <p className="text-xs text-[var(--dia-muted)] font-mono mt-1">
+            Input: {trace.input_summary}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer select-none mr-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Quick Canvas Height Presets */}
+          <div className="hidden sm:inline-flex items-center rounded-lg border border-[var(--dia-border-subtle)] bg-[var(--dia-surface-solid)] p-0.5 text-[11px] font-mono">
+            {[
+              { label: 'Compact', h: 190 },
+              { label: 'Comfort', h: 260 },
+              { label: 'Tall', h: 390 },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setStageMinHeight(preset.h)}
+                className={`px-2 py-0.5 rounded transition-colors ${
+                  Math.abs(stageMinHeight - preset.h) < 35
+                    ? 'bg-orange-600 text-white font-semibold'
+                    : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="flex items-center gap-1.5 text-xs text-[var(--dia-muted)] cursor-pointer select-none px-2">
             <input
               type="checkbox"
               checked={quizMode}
               onChange={(e) => setQuizMode(e.target.checked)}
-              className="rounded"
+              className="rounded accent-orange-600"
             />
             Quiz Checkpoints
           </label>
@@ -430,7 +386,7 @@ export function AlgorithmVisualizer({
             variant="ghost"
             size="sm"
             onClick={() => runSimulation({ force: true })}
-            className="text-orange-300 hover:bg-orange-500/15 hover:text-white text-xs"
+            className="text-xs"
           >
             Regenerate
           </Button>
@@ -438,146 +394,32 @@ export function AlgorithmVisualizer({
       </div>
 
       {/* Step Narration Banner */}
-      <div className="px-5 py-3.5 bg-[var(--dia-sub)] border-b border-[var(--dia-border-subtle)]">
+      <div className="px-5 py-3.5 bg-[var(--dia-surface-solid)] border-b border-[var(--dia-border-subtle)]">
         <div className="flex flex-wrap justify-between items-center gap-2 mb-1">
           <span className="text-xs font-mono font-bold uppercase text-[var(--dia-accent)]">
-            Step {stepIdx + 1} of {steps.length} — {currentStep.title}
+            Step {clampedStepIdx + 1} of {steps.length} — {currentStep.title}
           </span>
           {currentStep.formula && (
-            <span className="px-2.5 py-0.5 rounded bg-black/25 border border-[var(--dia-border)] font-mono text-xs text-[var(--dia-accent)] font-semibold">
+            <span className="px-2.5 py-0.5 rounded-md bg-[var(--dia-sub)] border border-[var(--dia-border)] font-mono text-xs text-[var(--dia-accent)] font-semibold">
               {currentStep.formula}
             </span>
           )}
         </div>
-        <p className="text-sm leading-relaxed">{currentStep.narration}</p>
+        <p className="text-sm text-[var(--dia-fg)] leading-relaxed">{currentStep.narration}</p>
       </div>
 
-      {/* Phase C: DIA Pulse — Easy On-the-Go 2-Speaker Synced Audio Bar */}
+      {/* Dedicated Resizable Interactive Simulation Canvas (ZERO white/slate-50 boxes!) */}
       <div
-        data-testid="dia-pulse-audio"
-        className="px-5 py-3.5 bg-[#111514] text-zinc-100 border-b border-emerald-500/30"
+        style={{ minHeight: `${stageMinHeight}px` }}
+        className="p-5 bg-[var(--dia-sub)] flex flex-col justify-center transition-[min-height] duration-75"
       >
-        {!audioExplainer ? (
-          <div className="flex flex-wrap justify-between items-center gap-2">
-            <div>
-              <span className="text-xs font-bold text-emerald-400">
-                🎧 DIA Pulse — Easy On-the-Go Voice Coach
-              </span>
-              <p className="text-[11px] text-zinc-300">
-                Listen to Alex &amp; Maya explain the intuition in ~75s plain English while the diagram animates automatically.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              disabled={loadingAudio}
-              onClick={() => generateAndPlayAudio(false)}
-              className="bg-emerald-600 hover:bg-emerald-500 border-emerald-500/40"
-            >
-              {loadingAudio ? 'Synthesizing Neural Voices...' : 'Generate & Play Audio'}
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap justify-between items-center gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-bold uppercase">
-                    DIA Pulse · {audioExplainer.tts_engine === 'edge-tts-neural' ? 'Neural TTS' : 'Voice'}
-                  </span>
-                  <span className="text-xs font-bold text-emerald-200">
-                    {audioExplainer.headline}
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-300 mt-0.5">
-                  {audioExplainer.key_takeaway}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {[1.0, 1.25, 1.5].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setAudioRate(r)}
-                    className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold ${
-                      audioRate === r
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-emerald-300 hover:bg-emerald-900/50'
-                    }`}
-                  >
-                    {r}x
-                  </button>
-                ))}
-                {audioPlaying ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={stopAudioPlayback}
-                    className="border-red-500/40 text-red-300 hover:bg-red-950/50"
-                  >
-                    &#9209; Stop Audio
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    onClick={() => playTurnSequence(audioExplainer, 0)}
-                    className="bg-emerald-600 hover:bg-emerald-500 border-emerald-500/40"
-                  >
-                    &#9654; Play Dialogue
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Clickable Synced Transcript Pills */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
-              {audioExplainer.turns.map((turn, tIdx) => {
-                const isSpeaking = activeTurnIdx === tIdx
-                return (
-                  <button
-                    key={tIdx}
-                    type="button"
-                    onClick={() => playTurnSequence(audioExplainer, tIdx)}
-                    className={`text-left p-2.5 rounded-lg border text-xs transition-all ${
-                      isSpeaking
-                        ? 'bg-zinc-900 border-emerald-400 ring-2 ring-emerald-400/50 shadow-sm'
-                        : 'bg-zinc-900/70 border-zinc-700 hover:border-emerald-500/50'
-                    }`}
-                  >
-                    <div className="flex justify-between items-center mb-0.5">
-                      <span
-                        className={`font-bold text-[11px] ${
-                          turn.speaker === 'Alex' ? 'text-orange-400' : 'text-emerald-400'
-                        }`}
-                      >
-                        {turn.speaker === 'Alex' ? 'Alex (Candidate)' : 'Maya (Mentor)'}
-                      </span>
-                      <span className="text-[10px] font-mono text-zinc-400">
-                        &rarr; Step {turn.step_index + 1}
-                      </span>
-                    </div>
-                    <p className="text-zinc-200 leading-snug">{turn.text}</p>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Main Visual Canvas */}
-      <div className="p-5 bg-slate-50/60">
         {/* 1. GRAPH or TREE SVG CANVAS */}
         {(trace.visualizer_type === 'graph' || trace.visualizer_type === 'tree') && (
           <div className="w-full overflow-x-auto">
             <svg
-              viewBox="0 0 620 310"
-              className="w-full max-w-[620px] h-[290px] mx-auto bg-white rounded-lg border border-slate-200"
+              viewBox="0 0 660 310"
+              style={{ height: `${Math.max(250, stageMinHeight - 36)}px` }}
+              className="w-full max-w-[780px] mx-auto bg-[#111117] rounded-xl border border-[var(--dia-border-subtle)]"
             >
               <defs>
                 <marker
@@ -589,7 +431,7 @@ export function AlgorithmVisualizer({
                   markerHeight="6"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#71717a" />
                 </marker>
                 <marker
                   id="sim-arrow-active"
@@ -600,7 +442,7 @@ export function AlgorithmVisualizer({
                   markerHeight="6"
                   orient="auto-start-reverse"
                 >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb" />
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#f97316" />
                 </marker>
               </defs>
 
@@ -622,8 +464,8 @@ export function AlgorithmVisualizer({
                       y1={p1.y}
                       x2={p2.x}
                       y2={p2.y}
-                      stroke={isActive ? '#2563eb' : '#cbd5e1'}
-                      strokeWidth={isActive ? 3.5 : 2}
+                      stroke={isActive ? '#f97316' : '#3f3f46'}
+                      strokeWidth={isActive ? 3.2 : 1.8}
                       markerEnd={
                         edge.directed || trace.visualizer_type === 'tree'
                           ? isActive
@@ -635,20 +477,20 @@ export function AlgorithmVisualizer({
                     {edge.weight != null && edge.weight !== '' && (
                       <g transform={`translate(${midX}, ${midY})`}>
                         <rect
-                          x="-12"
+                          x="-13"
                           y="-9"
-                          width="24"
+                          width="26"
                           height="18"
                           rx="4"
-                          fill="#ffffff"
-                          stroke={isActive ? '#2563eb' : '#cbd5e1'}
+                          fill="#18181f"
+                          stroke={isActive ? '#f97316' : '#52525b'}
                         />
                         <text
                           textAnchor="middle"
                           dy="4"
                           fontSize="10"
                           fontWeight="600"
-                          fill={isActive ? '#1d4ed8' : '#475569'}
+                          fill={isActive ? '#fdba74' : '#d4d4d8'}
                         >
                           {edge.weight}
                         </text>
@@ -658,7 +500,7 @@ export function AlgorithmVisualizer({
                 )
               })}
 
-              {/* Nodes */}
+              {/* Interactive Clickable Nodes */}
               {(trace.nodes || []).map((node) => {
                 const p = nodePositions[node.id]
                 if (!p) return null
@@ -666,13 +508,24 @@ export function AlgorithmVisualizer({
                 const colors = getNodeColors(st)
 
                 return (
-                  <g key={node.id} transform={`translate(${p.x}, ${p.y})`}>
+                  <g
+                    key={node.id}
+                    transform={`translate(${p.x}, ${p.y})`}
+                    className="cursor-pointer"
+                    onClick={() =>
+                      setInspectedItem(
+                        `Node "${node.label}" (id: ${node.id}) — State at Step ${clampedStepIdx + 1}: ${
+                          st || 'unvisited'
+                        }`
+                      )
+                    }
+                  >
                     {colors.pulse && (
                       <circle
                         r="26"
                         fill="none"
-                        stroke="#60a5fa"
-                        strokeWidth="3"
+                        stroke="#fb923c"
+                        strokeWidth="2.5"
                         opacity="0.65"
                       />
                     )}
@@ -697,35 +550,35 @@ export function AlgorithmVisualizer({
             </svg>
 
             {/* Legend */}
-            <div className="flex flex-wrap justify-center gap-4 mt-2.5 text-[11px] text-slate-600">
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-slate-100 border border-slate-400 inline-block"></span>
+            <div className="flex flex-wrap justify-center gap-4 mt-3 text-[11px] font-mono text-[var(--dia-muted)]">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-zinc-800 border border-zinc-500 inline-block" />
                 Unvisited
               </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-amber-100 border border-amber-500 inline-block"></span>
-                Frontier / Queue
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-900 border border-amber-500 inline-block" />
+                Frontier
               </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-blue-600 inline-block"></span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-600 inline-block" />
                 Current Active
               </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-indigo-100 border border-indigo-500 inline-block"></span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-zinc-800 border border-orange-500 inline-block" />
                 Visited
               </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>
-                Optimal / Result
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" />
+                Optimal
               </span>
             </div>
           </div>
         )}
 
-        {/* 2. ARRAY / TWO-POINTER / SLIDING WINDOW STRIP */}
+        {/* 2. INTERACTIVE ARRAY / TWO-POINTER / SLIDING WINDOW STAGE */}
         {trace.visualizer_type === 'array' && (
           <div className="py-4 overflow-x-auto">
-            <div className="flex justify-center items-start gap-2 min-w-max px-4">
+            <div className="flex justify-center items-start gap-2.5 min-w-max px-4">
               {(trace.array_elements || []).map((val, idx) => {
                 const isHighlighted = (currentStep.highlight_indices || []).includes(idx)
                 const win = currentStep.window_range
@@ -736,15 +589,35 @@ export function AlgorithmVisualizer({
                   .map(([pName]) => pName)
 
                 return (
-                  <div key={idx} className="flex flex-col items-center">
-                    <span className="text-[10px] font-mono text-slate-400 mb-1">[{idx}]</span>
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      const ptrInfo =
+                        matchingPointers.length > 0
+                          ? ` · Pointers: ${matchingPointers.join(', ')}`
+                          : ''
+                      const stateInfo = isHighlighted
+                        ? 'Active / Highlighted'
+                        : inWindow
+                          ? `Inside Window [${win?.[0]}..${win?.[1]}]`
+                          : 'Idle'
+                      setInspectedItem(
+                        `Index [${idx}] = ${val} — ${stateInfo}${ptrInfo}`
+                      )
+                    }}
+                    className="flex flex-col items-center group focus:outline-none"
+                  >
+                    <span className="text-[11px] font-mono text-[var(--dia-muted)] group-hover:text-[var(--dia-accent)] mb-1.5 transition-colors">
+                      [{idx}]
+                    </span>
                     <div
-                      className={`w-14 h-14 rounded-lg flex items-center justify-center font-mono text-sm font-bold border-2 transition-all ${
+                      className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl flex items-center justify-center font-mono text-base font-bold border-2 transition-all duration-200 ${
                         isHighlighted
-                          ? 'bg-blue-600 text-white border-blue-700 scale-105 shadow-md'
+                          ? 'bg-orange-600 text-white border-orange-400 -translate-y-1 shadow-lg shadow-orange-600/25'
                           : inWindow
-                          ? 'bg-amber-100 text-amber-950 border-amber-400'
-                          : 'bg-white text-slate-800 border-slate-300'
+                            ? 'bg-amber-500/15 text-amber-400 border-amber-500/50'
+                            : 'bg-[var(--dia-surface-solid)] text-[var(--dia-fg)] border-[var(--dia-border-subtle)] group-hover:border-[var(--dia-accent)]/60'
                       }`}
                     >
                       {val}
@@ -753,33 +626,33 @@ export function AlgorithmVisualizer({
                       {matchingPointers.map((pName) => (
                         <span
                           key={pName}
-                          className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold font-mono"
+                          className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold font-mono"
                         >
                           &uarr; {pName}
                         </span>
                       ))}
                     </div>
-                  </div>
+                  </button>
                 )
               })}
             </div>
           </div>
         )}
 
-        {/* 3. 2D DP TABLE / MATRIX VISUALIZER */}
+        {/* 3. INTERACTIVE 2D DP TABLE / MATRIX VISUALIZER */}
         {trace.visualizer_type === 'dp_grid' && Array.isArray(currentStep.grid_values) && (
           <div className="overflow-x-auto py-2">
-            <table className="mx-auto border-collapse bg-white rounded-lg overflow-hidden shadow-sm">
+            <table className="mx-auto border-collapse bg-[var(--dia-surface-solid)] rounded-xl overflow-hidden border border-[var(--dia-border-subtle)]">
               {Array.isArray(trace.col_labels) && trace.col_labels.length > 0 && (
                 <thead>
                   <tr>
-                    <th className="px-3 py-1.5 text-xs font-mono text-slate-400 border border-slate-200 bg-slate-50">
+                    <th className="px-3 py-2 text-xs font-mono text-[var(--dia-accent)] border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)]">
                       dp
                     </th>
                     {trace.col_labels.map((cl, ci) => (
                       <th
                         key={ci}
-                        className="px-3 py-1.5 text-xs font-mono font-semibold text-slate-600 border border-slate-200 bg-slate-50"
+                        className="px-3 py-2 text-xs font-mono font-semibold text-[var(--dia-muted)] border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)]"
                       >
                         {cl}
                       </th>
@@ -791,7 +664,7 @@ export function AlgorithmVisualizer({
                 {currentStep.grid_values.map((row, rIdx) => (
                   <tr key={rIdx}>
                     {Array.isArray(trace.row_labels) && trace.row_labels.length > rIdx && (
-                      <th className="px-3 py-1.5 text-xs font-mono font-semibold text-slate-600 border border-slate-200 bg-slate-50">
+                      <th className="px-3 py-2 text-xs font-mono font-semibold text-[var(--dia-muted)] border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)]">
                         {trace.row_labels[rIdx]}
                       </th>
                     )}
@@ -806,12 +679,23 @@ export function AlgorithmVisualizer({
                       return (
                         <td
                           key={cIdx}
-                          className={`w-12 h-11 text-center font-mono text-xs border transition-colors ${
+                          onClick={() =>
+                            setInspectedItem(
+                              `Cell dp[${rIdx}][${cIdx}] = ${cellVal} — ${
+                                isActive
+                                  ? 'Currently Computing'
+                                  : isSource
+                                    ? 'Transition Dependency'
+                                    : 'Stored Subproblem'
+                              }`
+                            )
+                          }
+                          className={`w-12 h-11 text-center font-mono text-xs border cursor-pointer transition-colors ${
                             isActive
-                              ? 'bg-blue-600 text-white font-bold border-blue-700'
+                              ? 'bg-orange-600 text-white font-bold border-orange-400'
                               : isSource
-                              ? 'bg-amber-100 text-amber-950 font-semibold border-amber-400'
-                              : 'text-slate-700 border-slate-200'
+                                ? 'bg-amber-500/20 text-amber-400 font-semibold border-amber-500/50'
+                                : 'text-[var(--dia-fg)] border-[var(--dia-border-subtle)] hover:border-[var(--dia-accent)]/50'
                           }`}
                         >
                           {cellVal}
@@ -825,19 +709,35 @@ export function AlgorithmVisualizer({
           </div>
         )}
 
-        {/* Auxiliary State Inspector */}
+        {/* Interactive Cell / Node Inspector Pill */}
+        {inspectedItem && (
+          <div className="mt-3 px-3.5 py-2 rounded-xl bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] flex items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-[var(--dia-fg)]">
+              <strong className="text-[var(--dia-accent)]">INSPECTOR:</strong> {inspectedItem}
+            </span>
+            <button
+              type="button"
+              onClick={() => setInspectedItem(null)}
+              className="text-[var(--dia-muted)] hover:text-[var(--dia-fg)]"
+            >
+              &#10005;
+            </button>
+          </div>
+        )}
+
+        {/* Harmonized Live Auxiliary Data Structures (Dark/Vellum native — ZERO white pills!) */}
         {auxEntries.length > 0 && (
-          <div className="mt-4 p-3 bg-white rounded-lg border border-slate-200">
-            <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1.5">
+          <div className="mt-4 p-3.5 bg-[var(--dia-surface-solid)] rounded-xl border border-[var(--dia-border-subtle)]">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--dia-muted)] block mb-2">
               Live Auxiliary Data Structures
             </span>
             <div className="flex flex-wrap gap-2">
               {auxEntries.map(([k, v]) => (
                 <div
                   key={k}
-                  className="px-2.5 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono text-slate-800"
+                  className="px-3 py-1 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-xs font-mono text-[var(--dia-fg)]"
                 >
-                  <span className="font-semibold text-indigo-700">{k}:</span>{' '}
+                  <span className="font-semibold text-[var(--dia-accent)]">{k}:</span>{' '}
                   {typeof v === 'object' ? JSON.stringify(v) : String(v)}
                 </div>
               ))}
@@ -850,26 +750,33 @@ export function AlgorithmVisualizer({
           currentStep.quiz_question &&
           Array.isArray(currentStep.quiz_options) &&
           currentStep.quiz_options.length > 0 && (
-            <div className="mt-4 p-4 rounded-lg bg-amber-50 border border-amber-200 space-y-2.5">
-              <div className="text-xs font-bold uppercase text-amber-900">
+            <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2.5">
+              <div className="text-xs font-mono font-bold uppercase text-amber-400">
                 Active Recall Checkpoint
               </div>
-              <p className="text-sm font-medium text-gray-900">{currentStep.quiz_question}</p>
+              <p className="text-sm font-medium text-[var(--dia-fg)]">
+                {currentStep.quiz_question}
+              </p>
               <div className="flex flex-wrap gap-2">
                 {currentStep.quiz_options.map((opt, oi) => {
                   const isPicked = chosenQuizAnswer === opt
                   const isCorrect = opt === currentStep.quiz_answer
-                  let btnStyle = 'bg-white text-gray-800 border-amber-300 hover:bg-amber-100'
+                  let btnStyle =
+                    'bg-[var(--dia-surface-solid)] text-[var(--dia-fg)] border-[var(--dia-border-subtle)] hover:border-amber-400'
                   if (chosenQuizAnswer) {
-                    if (isCorrect) btnStyle = 'bg-emerald-600 text-white border-emerald-700'
-                    else if (isPicked) btnStyle = 'bg-red-600 text-white border-red-700'
+                    if (isCorrect)
+                      btnStyle = 'bg-emerald-600 text-white border-emerald-500'
+                    else if (isPicked)
+                      btnStyle = 'bg-rose-600 text-white border-rose-500'
                   }
                   return (
                     <button
                       key={oi}
                       type="button"
-                      onClick={() => setSelectedAnswers((prev) => ({ ...prev, [stepIdx]: opt }))}
-                      className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors ${btnStyle}`}
+                      onClick={() =>
+                        setSelectedAnswers((prev) => ({ ...prev, [clampedStepIdx]: opt }))
+                      }
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${btnStyle}`}
                     >
                       {opt}
                     </button>
@@ -880,8 +787,8 @@ export function AlgorithmVisualizer({
                 <p
                   className={`text-xs font-semibold ${
                     chosenQuizAnswer === currentStep.quiz_answer
-                      ? 'text-emerald-800'
-                      : 'text-amber-900'
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
                   }`}
                 >
                   {chosenQuizAnswer === currentStep.quiz_answer
@@ -893,9 +800,18 @@ export function AlgorithmVisualizer({
           )}
       </div>
 
-      {/* Playback Scrubber & Controls */}
-      <div className="px-5 py-3.5 bg-white border-t border-slate-200 space-y-3">
-        {/* Clickable Timeline Dots */}
+      {/* Drag-to-Resize Canvas Height Bar */}
+      <div
+        onMouseDown={handleCanvasResizeMouseDown}
+        title="Drag up or down to resize simulation stage height"
+        className="py-1.5 bg-[var(--dia-surface-solid)] border-t border-[var(--dia-border-subtle)] cursor-row-resize flex items-center justify-center gap-2 group select-none"
+      >
+        <div className="w-12 h-1 rounded-full bg-[var(--dia-border-subtle)] group-hover:bg-[var(--dia-accent)] transition-colors" />
+      </div>
+
+      {/* Playback Scrubber & Custom Input Controls */}
+      <div className="px-5 py-3.5 bg-[var(--dia-surface-solid)] border-t border-[var(--dia-border-subtle)] space-y-3">
+        {/* Clickable Timeline Segments */}
         <div className="flex items-center gap-1.5">
           {steps.map((s, idx) => (
             <button
@@ -904,14 +820,14 @@ export function AlgorithmVisualizer({
               title={`Step ${idx + 1}: ${s.title}`}
               onClick={() => {
                 setPlaying(false)
-                setStepIdx(idx)
+                updateStepIdx(idx)
               }}
               className={`h-2 flex-1 rounded-full transition-all ${
-                idx === stepIdx
-                  ? 'bg-indigo-600'
-                  : idx < stepIdx
-                  ? 'bg-indigo-300 hover:bg-indigo-400'
-                  : 'bg-slate-200 hover:bg-slate-300'
+                idx === clampedStepIdx
+                  ? 'bg-orange-500'
+                  : idx < clampedStepIdx
+                    ? 'bg-orange-500/45 hover:bg-orange-500/70'
+                    : 'bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] hover:border-[var(--dia-accent)]'
               }`}
             />
           ))}
@@ -923,10 +839,10 @@ export function AlgorithmVisualizer({
               type="button"
               variant="outline"
               size="sm"
-              disabled={stepIdx === 0}
+              disabled={clampedStepIdx === 0}
               onClick={() => {
                 setPlaying(false)
-                setStepIdx(0)
+                updateStepIdx(0)
               }}
             >
               &#9198; Reset
@@ -935,10 +851,10 @@ export function AlgorithmVisualizer({
               type="button"
               variant="outline"
               size="sm"
-              disabled={stepIdx === 0}
+              disabled={clampedStepIdx === 0}
               onClick={() => {
                 setPlaying(false)
-                setStepIdx((s) => Math.max(0, s - 1))
+                updateStepIdx((s) => Math.max(0, s - 1))
               }}
             >
               &larr; Prev
@@ -948,32 +864,32 @@ export function AlgorithmVisualizer({
               variant="primary"
               size="sm"
               onClick={() => {
-                if (stepIdx >= steps.length - 1) {
-                  setStepIdx(0)
+                if (clampedStepIdx >= steps.length - 1) {
+                  updateStepIdx(0)
                   setPlaying(true)
                 } else {
                   setPlaying((p) => !p)
                 }
               }}
-              className="bg-indigo-600 hover:bg-indigo-700 min-w-[84px]"
+              className="min-w-[84px]"
             >
-              {playing ? 'Pause' : stepIdx >= steps.length - 1 ? 'Replay' : 'Play'}
+              {playing ? 'Pause' : clampedStepIdx >= steps.length - 1 ? 'Replay' : 'Play'}
             </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={stepIdx >= steps.length - 1}
+              disabled={clampedStepIdx >= steps.length - 1}
               onClick={() => {
                 setPlaying(false)
-                setStepIdx((s) => Math.min(steps.length - 1, s + 1))
+                updateStepIdx((s) => Math.min(steps.length - 1, s + 1))
               }}
             >
               Next &rarr;
             </Button>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs text-gray-600">
+          <div className="flex items-center gap-1.5 text-xs font-mono text-[var(--dia-muted)]">
             <span>Speed:</span>
             {[
               { label: '0.5x', ms: 2400 },
@@ -984,10 +900,10 @@ export function AlgorithmVisualizer({
                 key={sp.label}
                 type="button"
                 onClick={() => setSpeedMs(sp.ms)}
-                className={`px-2 py-0.5 rounded font-medium ${
+                className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
                   speedMs === sp.ms
-                    ? 'bg-indigo-100 text-indigo-800 font-bold'
-                    : 'hover:bg-gray-100'
+                    ? 'bg-orange-600 text-white'
+                    : 'bg-[var(--dia-sub)] text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                 }`}
               >
                 {sp.label}
@@ -997,14 +913,14 @@ export function AlgorithmVisualizer({
         </div>
 
         {/* Custom Input Playground */}
-        <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
+        <div className="pt-2.5 border-t border-[var(--dia-border-subtle)] flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             name="custom_simulation_input"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
             placeholder="Try your own test input (e.g., nums = [3, 2, 4], target = 6 or custom graph edges)..."
-            className="flex-1 px-3 py-1.5 border border-slate-300 rounded-md text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none"
+            className="flex-1 px-3 py-1.5 border border-[var(--dia-border)] rounded-lg text-xs font-mono outline-none focus:border-[var(--dia-accent)]"
           />
           <Button
             type="button"
@@ -1012,41 +928,18 @@ export function AlgorithmVisualizer({
             size="sm"
             disabled={!customInput.trim() || loading}
             onClick={() => runSimulation({ custom: customInput })}
-            className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 shrink-0"
+            className="shrink-0"
           >
             Simulate Custom Input
           </Button>
         </div>
 
         {error && (
-          <p className="text-xs text-red-400 bg-red-500/10 p-2 rounded border border-red-500/30">
+          <p className="text-xs text-rose-400 bg-rose-500/10 p-2 rounded-lg border border-rose-500/30">
             {error}
           </p>
         )}
       </div>
-
-      {/* Floating On-the-Go Pocket Audio Mini-Player while speaking */}
-      {audioPlaying && audioExplainer && activeTurnIdx !== null && audioExplainer.turns[activeTurnIdx] && (
-        <div className="fixed bottom-4 right-4 left-4 md:left-auto md:max-w-md z-50 rounded-2xl bg-[#121010]/95 backdrop-blur-lg border border-orange-500/45 shadow-2xl p-3.5 text-zinc-100 flex items-center justify-between gap-3">
-          <div className="text-xs min-w-0">
-            <div className="font-mono font-bold text-orange-400 text-[11px]">
-              🎧 ON-THE-GO VOICE · {audioExplainer.turns[activeTurnIdx].speaker} (Step {stepIdx + 1}/{steps.length})
-            </div>
-            <p className="text-zinc-200 truncate mt-0.5">
-              {audioExplainer.turns[activeTurnIdx].text}
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={stopAudioPlayback}
-            className="shrink-0 border-orange-500/40 text-orange-200 hover:bg-orange-500/20"
-          >
-            Stop
-          </Button>
-        </div>
-      )}
-    </div>
+    </MotionCard>
   )
 }

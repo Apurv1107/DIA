@@ -1,17 +1,17 @@
-"""DIA Pulse — NotebookLM-Style Short 2-Speaker TTS Audio Explainer (Phase C — V3.0).
+"""DIA Pulse — Short 2-Speaker Interactive TTS Audio Explainer (Phase C — V3.0).
 
-Generates a crisp 60–90 second conversational walkthrough between:
+Generates a complete, natural conversational walkthrough between:
 - Alex (Builder / Candidate — asks sharp intuition & edge-case questions)
 - Maya (Principal Engineer Mentor — explains the DSA pattern trigger & state transitions)
 
-Each turn is tagged with `step_index` so the frontend Graph/Tree/Array/DP simulator
-advances automatically in lockstep with the spoken explanation, and synthesized into
-neural MP3 audio segments via `edge-tts` (`en-US-AndrewNeural` + `en-US-AvaNeural`).
+Guarantees every conversation ends on a complete Mentor resolution or Candidate's
+satisfied takeaway — NEVER cutting off mid-way on an unanswered question.
 """
 
 import asyncio
 import base64
 import logging
+import re
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
@@ -27,10 +27,10 @@ VOICE_MAP = {
 
 
 class DialogueTurn(BaseModel):
-    speaker: Literal["Alex", "Maya"] = Field(..., description="'Alex' (curious dev) or 'Maya' (mentor)")
+    speaker: Literal["Alex", "Maya"] = Field(..., description="'Alex' (curious candidate) or 'Maya' (mentor)")
     text: str = Field(
         ...,
-        description="Natural spoken sentence(s), 15-35 words max. Write Big-O phonetically like 'O of N' instead of symbols.",
+        description="Natural spoken sentence(s), 16-36 words max. Write Big-O phonetically like 'O of N' instead of symbols.",
     )
     step_index: int = Field(
         ...,
@@ -46,22 +46,120 @@ class AudioDialogueOutput(BaseModel):
         ...,
         min_length=4,
         max_length=8,
-        description="4 to 6 crisp, high-signal back-and-forth dialogue turns (~60-90s total)",
+        description="6 complete back-and-forth dialogue turns ending on Mentor's full answer or Candidate's satisfied wrap-up (never ending on a question!)",
     )
 
 
-SYSTEM_PROMPT = """You are the scriptwriter for 'DIA Pulse', a warm, easy-to-follow 60-to-75-second
-on-the-go audio walkthrough between two friendly developers:
+SYSTEM_PROMPT = """You are the scriptwriter for 'DIA Pulse', a warm, easy-to-follow interactive
+voice coaching walkthrough between two friendly developers:
 
 Speakers:
-- Alex: Curious learner thinking out loud — starts from the simple brute-force instinct and asks 'Wait, why is that slow?' or 'How do we spot the shortcut?'
-- Maya: Encouraging mentor who explains things in super plain, everyday English — zero stiff textbook jargon! She connects how you spot the brute-force bottleneck and make the mental leap to the optimal trick.
+- Alex (Candidate): Curious learner thinking out loud — starts from the brute-force instinct, asks sharp questions about state transitions or edge cases, and confirms understanding when things click.
+- Maya (Mentor): Encouraging mentor who explains things in plain, everyday English — zero stiff textbook jargon! She connects how you spot the brute-force bottleneck and make the mental leap to the optimal solution.
 
 Rules:
-1. Keep it EASY, FUN, and ON-THE-GO: 4 to 6 short turns total, 16 to 30 words per turn. Zero podcast intros. Start right on the intuitive mental picture!
-2. Speak like two smart friends grabbing coffee: use concrete visual metaphors (sliding a window, shrinking two walls, locking in the closest city) and write Big-O phonetically like "O of N" instead of symbols or code syntax.
-3. Map every turn's `step_index` sequentially across the provided simulation steps (from 0 up to max_step) so the visual diagram animates alongside your voices.
+1. COMPLETE CONVERSATION ARC (NEVER CUT OFF MID-QUESTION):
+   - Write 6 crisp turns (or 5-7 turns) that reach a natural, satisfying conclusion.
+   - NEVER end the dialogue on an unanswered question ('?')!
+   - If Alex asks a final verification or edge-case question (e.g., Turn 5), Maya MUST answer it completely in Turn 6 (and optionally Alex can confirm satisfaction), so the listener walks away with 100% closure.
+   - The final turn MUST be a declarative resolution from Maya or a satisfied 'Aha, that clicks!' wrap-up statement from Alex (zero question marks).
+2. Keep each turn concise (16 to 34 words), conversational, and easy to follow on the go. Write Big-O phonetically like "O of N" or "O of N log N" instead of code symbols.
+3. Map `step_index` progressively from 0 up to `max_step` so the visual simulator advances in lockstep with the conversation, ending on `max_step`.
 4. Return ONLY valid JSON matching the schema."""
+
+
+def _clean_for_speech(text: str) -> str:
+    """Convert raw mathematical/code notation into smooth spoken phrasing for TTS."""
+    cleaned = text.strip()
+    cleaned = re.sub(r"\bO\(\s*1\s*\)", "O of 1", cleaned)
+    cleaned = re.sub(r"\bO\(\s*[nN]\s*\)", "O of N", cleaned)
+    cleaned = re.sub(r"\bO\(\s*[nN]\s*log\s*[nN]\s*\)", "O of N log N", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bO\(\s*[nN]\^2\s*\)", "O of N squared", cleaned)
+    cleaned = cleaned.replace("->", " to ").replace("=>", " gives ")
+    cleaned = re.sub(r"[{}\[\]`]", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def is_dialogue_resolved(turns: Optional[List[Dict[str, Any]]]) -> bool:
+    """Return True iff the dialogue is non-empty and ends on a resolved statement (never an unanswered question)."""
+    if not turns or len(turns) < 2:
+        return False
+    last = turns[-1]
+    last_text = str(last.get("text") or "").strip()
+    if not last_text:
+        return False
+    # Never allow ending on any question mark
+    if last_text.endswith("?"):
+        return False
+    # Never allow ending on Candidate asking an embedded question without Mentor answering
+    if last.get("speaker") == "Alex" and "?" in last_text:
+        return False
+    return True
+
+
+def ensure_complete_closing_turn(
+    turns_dicts: List[Dict[str, Any]],
+    key_takeaway: str,
+    visual_steps: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Deterministic safeguard: guarantees the dialogue never cuts off on an unanswered question."""
+    if not turns_dicts:
+        return turns_dicts
+
+    max_step = max(0, len(visual_steps) - 1)
+    if is_dialogue_resolved(turns_dicts):
+        return turns_dicts
+
+    final_narration = ""
+    if visual_steps:
+        last_step_obj = visual_steps[-1]
+        final_narration = str(last_step_obj.get("narration") or last_step_obj.get("title") or "").strip()
+
+    spoken_final = _clean_for_speech(final_narration)
+    spoken_takeaway = _clean_for_speech(key_takeaway).rstrip("?.! ")
+
+    last_speaker = turns_dicts[-1].get("speaker", "Alex")
+    if last_speaker == "Alex":
+        if spoken_final:
+            # Keep Maya's closing explanation concise (<= 38 words) and completely declarative
+            first_sentence = spoken_final.split(". ")[0].rstrip("?.! ")
+            resolution_text = (
+                f"Great catch! {first_sentence}. {spoken_takeaway}, which wraps up the whole check cleanly."
+                if spoken_takeaway and spoken_takeaway.lower() not in first_sentence.lower()
+                else f"Great catch! {first_sentence}, locking in our optimal answer cleanly with zero gaps."
+            )
+        else:
+            resolution_text = (
+                f"Great question! {spoken_takeaway or 'We verify the invariant in a single pass'}, "
+                "which locks in the final answer cleanly."
+            )
+
+        turns_dicts.append(
+            {
+                "speaker": "Maya",
+                "voice": VOICE_MAP["Maya"],
+                "text": resolution_text.replace("?", "."),
+                "step_index": max_step,
+                "audio_url": None,
+            }
+        )
+    else:
+        # Maya ended with a rhetorical question — close with Alex's satisfied realization!
+        turns_dicts.append(
+            {
+                "speaker": "Alex",
+                "voice": VOICE_MAP["Alex"],
+                "text": (
+                    f"Aha, that clicks completely! {spoken_takeaway or 'Tracking that invariant step by step'} "
+                    "makes the optimal solution super clean."
+                ).replace("?", "!"),
+                "step_index": max_step,
+                "audio_url": None,
+            }
+        )
+
+    return turns_dicts
 
 
 async def synthesize_turn_mp3_data_url(text: str, speaker: str, timeout: float = 15.0) -> Optional[str]:
@@ -103,7 +201,7 @@ class AudioExplainerGenerator:
     ) -> Dict[str, Any]:
         max_step = max(0, len(visual_steps) - 1)
         steps_summary = "\n".join(
-            f"Step {s.get('step', idx)}: {s.get('title', '')} — {s.get('narration', '')}"
+            f"Step {s.get('step', idx)} (step_index={idx}): {s.get('title', '')} — {s.get('narration', '')}"
             for idx, s in enumerate(visual_steps[:10])
         )
 
@@ -115,7 +213,8 @@ Problem Summary:
 Visual Simulation Steps (valid step_index range: 0 to {max_step}):
 {steps_summary or "Step 0: Initialize state and apply optimal pattern."}
 
-Generate a tight, productive 4-to-6 turn Alex & Maya dialogue synced to these step indices."""
+Generate a complete 6-turn Alex & Maya coaching dialogue synced across step_index 0..{max_step}.
+IMPORTANT: Do NOT end on an unanswered question! Ensure Maya resolves Alex's final question or Alex closes with satisfied understanding."""
 
         schema = AudioDialogueOutput.model_json_schema()
         response = await self.provider_manager.generate_with_fallback(
@@ -139,11 +238,18 @@ Generate a tight, productive 4-to-6 turn Alex & Maya dialogue synced to these st
                 {
                     "speaker": t.speaker,
                     "voice": VOICE_MAP.get(t.speaker, "en-US-AvaNeural"),
-                    "text": t.text,
+                    "text": t.text.strip(),
                     "step_index": clamped_idx,
                     "audio_url": None,
                 }
             )
+
+        # Guarantee the conversation NEVER cuts off mid-way on a question
+        turns_dicts = ensure_complete_closing_turn(
+            turns_dicts=turns_dicts,
+            key_takeaway=dialogue.key_takeaway,
+            visual_steps=visual_steps,
+        )
 
         tts_engine = "browser_speech_fallback"
         if synthesize_audio and turns_dicts:

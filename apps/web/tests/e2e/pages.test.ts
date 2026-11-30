@@ -4,7 +4,7 @@ test.describe('Page Navigation', () => {
   test('should load home page', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('h1')).toContainText('DIA');
-    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible();
   });
 

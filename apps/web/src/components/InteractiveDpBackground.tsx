@@ -18,10 +18,10 @@ const DSA_TOKENS = [
 ]
 
 /**
- * Mouse-motion-sensitive DP Matrix Background.
+ * Mouse-motion-ONLY DP Matrix Background (Zero autonomous animation).
  * - Dark mode ("arena"): Rust DP Matrix Arena (#0C0C0F + molten copper/emerald elevating 3D tiles)
  * - Light mode ("vellum"): Oxide Spec Vellum (#F5F1E8 + raw iron & burnt terracotta elevating CAD tiles)
- * Uses global window mouse coordinates while keeping `pointer-events: none` so clicks are never blocked.
+ * Strictly responds to user mouse movement and rests completely still (0% idle motion/CPU) otherwise.
  */
 export function InteractiveDpBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -38,9 +38,17 @@ export function InteractiveDpBackground() {
     let energies = new Float32Array(0)
     let mouseX = -9999
     let mouseY = -9999
-    let mouseActive = false
+    let mouseMoving = false
     let rafId = 0
-    let tick = 0
+    let rafRunning = false
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+    const startLoop = () => {
+      if (!rafRunning) {
+        rafRunning = true
+        rafId = window.requestAnimationFrame(draw)
+      }
+    }
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -55,38 +63,38 @@ export function InteractiveDpBackground() {
       cols = Math.ceil(w / CELL) + 1
       rows = Math.ceil(h / CELL) + 1
       energies = new Float32Array(cols * rows)
+      startLoop()
     }
 
     const onMouseMove = (e: MouseEvent) => {
       mouseX = e.clientX
       mouseY = e.clientY
-      mouseActive = true
+      mouseMoving = true
+      if (idleTimer) clearTimeout(idleTimer)
+      // Settle smoothly back down ~750ms after mouse stops moving so reading is completely distraction-free
+      idleTimer = setTimeout(() => {
+        mouseMoving = false
+      }, 750)
+      startLoop()
     }
 
     const onMouseLeave = () => {
-      mouseActive = false
+      mouseMoving = false
       mouseX = -9999
       mouseY = -9999
+      if (idleTimer) clearTimeout(idleTimer)
+      startLoop()
     }
-
-    resize()
-    window.addEventListener('resize', resize)
-    window.addEventListener('mousemove', onMouseMove, { passive: true })
-    window.addEventListener('mouseleave', onMouseLeave)
 
     const draw = () => {
       const w = window.innerWidth
       const h = window.innerHeight
       const isVellum = document.documentElement.classList.contains('theme-vellum')
-      tick += 0.02
 
       ctx.clearRect(0, 0, w, h)
 
-      // Subtle autonomous wave pulse so the DP grid breathes gently even before mouse moves
-      const autoCol = (Math.sin(tick * 0.55) * 0.4 + 0.5) * cols
-      const autoRow = (Math.cos(tick * 0.42) * 0.4 + 0.5) * rows
-
-      const radius = 155
+      const radius = 148
+      let maxEnergy = 0
 
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -97,7 +105,7 @@ export function InteractiveDpBackground() {
           const cy = y + CELL * 0.5
 
           let target = 0
-          if (mouseActive) {
+          if (mouseMoving) {
             const dx = cx - mouseX
             const dy = cy - mouseY
             const dist = Math.sqrt(dx * dx + dy * dy)
@@ -107,31 +115,24 @@ export function InteractiveDpBackground() {
             }
           }
 
-          // Gentle ambient DP cell ripple
-          const adx = c - autoCol
-          const ady = r - autoRow
-          const adist = Math.sqrt(adx * adx + ady * ady)
-          if (adist < 2.2) {
-            target = Math.max(target, (1 - adist / 2.2) * 0.24)
-          }
-
-          // Smooth spring interpolation: snappy rise, smooth decay
+          // Smooth spring interpolation: responsive rise on mouse motion, calm decay when still
           const current = energies[idx]
-          const speed = target > current ? 0.24 : 0.075
+          const speed = target > current ? 0.26 : 0.09
           const next = current + (target - current) * speed
-          energies[idx] = next < 0.004 ? 0 : next
+          const e = next < 0.004 ? 0 : next
+          energies[idx] = e
+          if (e > maxEnergy) maxEnergy = e
 
-          // Draw base grid cell outline
+          // Draw calm base grid cell outline
           ctx.strokeStyle = isVellum
-            ? 'rgba(20, 18, 16, 0.065)'
-            : 'rgba(249, 115, 22, 0.065)'
+            ? 'rgba(20, 18, 16, 0.06)'
+            : 'rgba(249, 115, 22, 0.055)'
           ctx.lineWidth = 1
           ctx.strokeRect(x, y, CELL, CELL)
 
-          // Draw elevated selected tile when energy > 0.02
-          const e = energies[idx]
+          // Draw elevated selected tile ONLY where mouse motion energized it
           if (e > 0.02) {
-            const lift = e * 13 // Tile rises upward smoothly!
+            const lift = e * 12
             const pad = 3
             const tx = x + pad
             const ty = y + pad - lift
@@ -140,10 +141,10 @@ export function InteractiveDpBackground() {
 
             // 1. Extruded 3D side pedestal / shadow beneath elevated tile
             if (isVellum) {
-              ctx.fillStyle = `rgba(20, 18, 16, ${(0.14 * e).toFixed(3)})`
+              ctx.fillStyle = `rgba(20, 18, 16, ${(0.13 * e).toFixed(3)})`
               ctx.fillRect(tx + 3, y + pad + 2, tw, th)
             } else {
-              ctx.fillStyle = `rgba(124, 45, 18, ${(0.38 * e).toFixed(3)})`
+              ctx.fillStyle = `rgba(124, 45, 18, ${(0.36 * e).toFixed(3)})`
               ctx.fillRect(tx, ty + th, tw, Math.max(2, lift * 0.65))
             }
 
@@ -158,19 +159,19 @@ export function InteractiveDpBackground() {
               const isEmeraldTile = (r + c) % 5 === 0
               ctx.fillStyle = isEmeraldTile
                 ? `rgba(16, 185, 129, ${(0.08 + 0.22 * e).toFixed(3)})`
-                : `rgba(234, 88, 12, ${(0.1 + 0.28 * e).toFixed(3)})`
+                : `rgba(234, 88, 12, ${(0.1 + 0.26 * e).toFixed(3)})`
               ctx.fillRect(tx, ty, tw, th)
               ctx.strokeStyle = isEmeraldTile
-                ? `rgba(52, 211, 153, ${(0.3 + 0.6 * e).toFixed(3)})`
-                : `rgba(251, 146, 60, ${(0.35 + 0.6 * e).toFixed(3)})`
+                ? `rgba(52, 211, 153, ${(0.3 + 0.58 * e).toFixed(3)})`
+                : `rgba(251, 146, 60, ${(0.34 + 0.58 * e).toFixed(3)})`
               ctx.lineWidth = 1.3
               ctx.strokeRect(tx, ty, tw, th)
             }
 
-            // 3. Crisp micro DSA token inside strongly elevated tiles
-            if (e > 0.28) {
+            // 3. Micro DSA token inside strongly elevated tiles
+            if (e > 0.3) {
               const token = DSA_TOKENS[(r * 7 + c * 3) % DSA_TOKENS.length]
-              ctx.font = '600 9px monospace'
+              ctx.font = '600 9px ui-monospace, monospace'
               ctx.fillStyle = isVellum
                 ? `rgba(154, 52, 18, ${(0.75 * e).toFixed(3)})`
                 : `rgba(253, 186, 116, ${(0.82 * e).toFixed(3)})`
@@ -180,13 +181,29 @@ export function InteractiveDpBackground() {
         }
       }
 
-      rafId = window.requestAnimationFrame(draw)
+      if (mouseMoving || maxEnergy > 0) {
+        rafId = window.requestAnimationFrame(draw)
+      } else {
+        rafRunning = false
+      }
     }
 
-    rafId = window.requestAnimationFrame(draw)
+    resize()
+    window.addEventListener('resize', resize)
+    window.addEventListener('mousemove', onMouseMove, { passive: true })
+    window.addEventListener('mouseleave', onMouseLeave)
+
+    // Redraw static grid lines immediately whenever theme switches between Arena Dark and Vellum Light
+    const themeObserver = new MutationObserver(() => startLoop())
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    })
 
     return () => {
       window.cancelAnimationFrame(rafId)
+      if (idleTimer) clearTimeout(idleTimer)
+      themeObserver.disconnect()
       window.removeEventListener('resize', resize)
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseleave', onMouseLeave)

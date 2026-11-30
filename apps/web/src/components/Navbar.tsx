@@ -21,8 +21,8 @@ export function Navbar() {
   ]
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-[var(--dia-border)] bg-[var(--dia-surface)] backdrop-blur-md px-6 py-3">
-      <div className="max-w-7xl mx-auto flex justify-between items-center gap-4">
+    <nav className="sticky top-0 z-50 border-b border-[var(--dia-border)] bg-[var(--dia-surface)] px-4 sm:px-6 lg:px-8 py-3">
+      <div className="w-full max-w-[1800px] mx-auto flex justify-between items-center gap-4">
         <div className="flex items-center space-x-6">
           <Link href="/" className="flex items-center gap-2 font-extrabold tracking-tight text-lg text-[var(--dia-fg)]">
             <span className="px-2 py-0.5 rounded bg-orange-600 text-white font-mono text-xs font-bold">

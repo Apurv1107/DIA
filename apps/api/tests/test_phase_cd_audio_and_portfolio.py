@@ -86,10 +86,49 @@ def test_dia_pulse_audio_explainer_live_and_cached():
     assert len(mp3_urls) == len(data["turns"])
     assert all(u.startswith("data:audio/mpeg;base64,") and len(u) > 500 for u in mp3_urls)
 
+    # Verify dialogue NEVER cuts off on an unanswered question
+    from app.agents.audio_explainer import is_dialogue_resolved
+
+    assert is_dialogue_resolved(data["turns"]) is True
+    assert not data["turns"][-1]["text"].strip().endswith("?")
+
     # 2. Second request hits DB cache instantaneously
     r2 = client.post(f"/api/v1/problems/{prob_id}/audio-explainer", json={}, headers=headers)
     assert r2.status_code == 200, r2.text
     assert r2.json()["cached"] is True
+
+
+def test_ensure_complete_closing_turn_prevents_midway_candidate_question_cutoff():
+    from app.agents.audio_explainer import ensure_complete_closing_turn, is_dialogue_resolved
+
+    cutoff_turns = [
+        {"speaker": "Alex", "text": "How do we color this permutation?", "step_index": 0},
+        {"speaker": "Maya", "text": "We assign each element based on threshold K.", "step_index": 2},
+        {
+            "speaker": "Alex",
+            "text": "Got it. But once everything is colored, how do we quickly make sure each color forms a nice, contiguous block without gaps?",
+            "step_index": 6,
+        },
+    ]
+    assert is_dialogue_resolved(cutoff_turns) is False
+
+    repaired = ensure_complete_closing_turn(
+        turns_dicts=list(cutoff_turns),
+        key_takeaway="Use Disjoint Set Union to verify contiguous color segments in O(N) time",
+        visual_steps=[
+            {"step": 1, "title": "Init", "narration": "Start DSU."},
+            {
+                "step": 7,
+                "title": "Check Validity with DSU",
+                "narration": "Check if the set of positions for each color forms a single contiguous segment.",
+            },
+        ],
+    )
+    assert len(repaired) == 4
+    assert repaired[-1]["speaker"] == "Maya"
+    assert repaired[-1]["step_index"] == 1
+    assert not repaired[-1]["text"].endswith("?")
+    assert is_dialogue_resolved(repaired) is True
 
 
 @pytest.mark.skipif(engine is None, reason="DATABASE_URL not configured")

@@ -870,10 +870,13 @@ class OrchestrationService:
                 and isinstance(latest_analysis.analysis, dict)
                 and latest_analysis.analysis.get("audio_explainer")
             ):
+                from app.agents.audio_explainer import is_dialogue_resolved
+
                 cached_audio = dict(latest_analysis.analysis["audio_explainer"])
-                cached_audio["cached"] = True
-                cached_audio["visual_trace"] = trace
-                return cached_audio
+                if is_dialogue_resolved(cached_audio.get("turns")):
+                    cached_audio["cached"] = True
+                    cached_audio["visual_trace"] = trace
+                    return cached_audio
 
             primary_pattern = trace.get("pattern_name")
             primary = self.provider_manager.get_primary()
