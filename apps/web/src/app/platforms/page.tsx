@@ -65,11 +65,6 @@ const SOCIAL_DEFS = [
     btnClass: 'bg-gray-900 text-white hover:bg-gray-800 border-gray-800',
   },
   {
-    key: 'linkedin',
-    label: 'LinkedIn',
-    btnClass: 'bg-sky-600 text-white hover:bg-sky-700 border-sky-600',
-  },
-  {
     key: 'codeforces',
     label: 'Codeforces',
     btnClass: 'bg-blue-600 text-white hover:bg-blue-700 border-blue-600',
@@ -341,7 +336,7 @@ export default function PlatformsPage() {
             <div>
               <h2 className="text-base font-bold text-gray-900">Social &amp; Single Sign-On</h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Connect Google, GitHub, LinkedIn, or Codeforces to verify your identity automatically.
+                Connect Google, GitHub, or Codeforces to verify your identity automatically.
               </p>
             </div>
 

@@ -113,7 +113,8 @@ test.describe('Phase C & Phase D — DIA Pulse Audio Explainer & Public Recruite
     // Open in a completely fresh unauthenticated browser context (simulating an external recruiter)
     const recruiterContext = await browser.newContext();
     const recruiterPage = await recruiterContext.newPage();
-    await recruiterPage.goto(`http://localhost:3001${href}`);
+    const webBase = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3001';
+    await recruiterPage.goto(`${webBase}${href}`);
 
     const portfolio = recruiterPage.getByTestId('recruiter-portfolio');
     await expect(portfolio).toBeVisible({ timeout: 20000 });

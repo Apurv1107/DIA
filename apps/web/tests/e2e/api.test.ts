@@ -6,7 +6,7 @@ test.describe('Backend API Integration', () => {
 
   test.beforeAll(async ({ playwright }) => {
     request = await playwright.request.newContext({
-      baseURL: 'http://localhost:8001',
+      baseURL: process.env.PLAYWRIGHT_API_URL || 'http://localhost:8001',
     });
   });
 
