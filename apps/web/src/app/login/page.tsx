@@ -12,8 +12,7 @@ import { useRouter } from 'next/navigation'
 const OAUTH_BUTTONS = [
   { key: 'google', label: 'Google', style: 'border-gray-300 text-gray-800 hover:bg-gray-50' },
   { key: 'github', label: 'GitHub', style: 'border-gray-800 bg-gray-900 text-white hover:bg-gray-800' },
-  { key: 'linkedin', label: 'LinkedIn', style: 'border-sky-600 bg-sky-600 text-white hover:bg-sky-700' },
-  { key: 'codeforces', label: 'Codeforces', style: 'border-blue-300 text-blue-800 hover:bg-blue-50' },
+  { key: 'codeforces', label: 'Codeforces', style: 'border-blue-300 text-blue-800 hover:bg-blue-50 col-span-2' },
 ]
 
 export default function LoginPage() {
@@ -102,7 +101,7 @@ export default function LoginPage() {
           </Link>
           <h2 className="text-2xl font-bold mt-2 text-gray-900">Sign in to DIA</h2>
           <p className="text-xs text-gray-500 mt-1">
-            Continue with Google, GitHub, LinkedIn, Codeforces, or your email
+            Continue with Google, GitHub, Codeforces, or your email
           </p>
         </div>
 

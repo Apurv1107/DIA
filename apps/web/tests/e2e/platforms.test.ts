@@ -19,8 +19,9 @@ test.describe('Phase A — 1-Click Connect, Social OAuth & Multi-Platform Catalo
 
     const hub = page.getByTestId('one-click-connect-hub');
     await expect(hub).toContainText('Connect GitHub');
-    await expect(hub).toContainText('Connect LinkedIn');
     await expect(hub).toContainText('Connect Google');
+    await expect(hub).toContainText('Connect Codeforces');
+    await expect(hub).not.toContainText('Connect LinkedIn');
 
     const cfInput = page.locator('input[name="codeforces_handle"]');
     await cfInput.fill('tourist');
