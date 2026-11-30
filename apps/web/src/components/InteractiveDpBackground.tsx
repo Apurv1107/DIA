@@ -17,11 +17,25 @@ const DSA_TOKENS = [
   'mid',
 ]
 
+const POOKIE_TOKENS = [
+  'dp[i][j]',
+  'O(1)',
+  '✿ AC',
+  'O(n)',
+  'L→R',
+  'BFS',
+  'heap',
+  '♡ win',
+  'memo',
+  'mid',
+]
+
 /**
  * Mouse-motion-ONLY DP Matrix Background (Zero autonomous animation).
- * - Dark mode ("arena"): Rust DP Matrix Arena (#0C0C0F + molten copper/emerald elevating 3D tiles)
- * - Light mode ("vellum"): Oxide Spec Vellum (#F5F1E8 + raw iron & burnt terracotta elevating CAD tiles)
- * Strictly responds to user mouse movement and rests completely still (0% idle motion/CPU) otherwise.
+ * Supports all 3 themes:
+ * - "arena": Rust DP Matrix Arena (#0C0C0F + molten copper/emerald elevating 3D tiles)
+ * - "vellum": Oxide Spec Vellum (#F5F1E8 + raw iron & terracotta CAD tiles)
+ * - "rose-pine": Rosé'n Pine (#0B080F Pink & Black + sakura pink & pine-mint elevating tiles)
  */
 export function InteractiveDpBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -71,7 +85,6 @@ export function InteractiveDpBackground() {
       mouseY = e.clientY
       mouseMoving = true
       if (idleTimer) clearTimeout(idleTimer)
-      // Settle smoothly back down ~750ms after mouse stops moving so reading is completely distraction-free
       idleTimer = setTimeout(() => {
         mouseMoving = false
       }, 750)
@@ -90,6 +103,7 @@ export function InteractiveDpBackground() {
       const w = window.innerWidth
       const h = window.innerHeight
       const isVellum = document.documentElement.classList.contains('theme-vellum')
+      const isRosePine = document.documentElement.classList.contains('theme-rose-pine')
 
       ctx.clearRect(0, 0, w, h)
 
@@ -115,7 +129,6 @@ export function InteractiveDpBackground() {
             }
           }
 
-          // Smooth spring interpolation: responsive rise on mouse motion, calm decay when still
           const current = energies[idx]
           const speed = target > current ? 0.26 : 0.09
           const next = current + (target - current) * speed
@@ -123,14 +136,15 @@ export function InteractiveDpBackground() {
           energies[idx] = e
           if (e > maxEnergy) maxEnergy = e
 
-          // Draw calm base grid cell outline
+          // Base calm grid cell outline
           ctx.strokeStyle = isVellum
             ? 'rgba(20, 18, 16, 0.06)'
-            : 'rgba(249, 115, 22, 0.055)'
+            : isRosePine
+              ? 'rgba(255, 107, 169, 0.065)'
+              : 'rgba(249, 115, 22, 0.055)'
           ctx.lineWidth = 1
           ctx.strokeRect(x, y, CELL, CELL)
 
-          // Draw elevated selected tile ONLY where mouse motion energized it
           if (e > 0.02) {
             const lift = e * 12
             const pad = 3
@@ -139,21 +153,35 @@ export function InteractiveDpBackground() {
             const tw = CELL - pad * 2
             const th = CELL - pad * 2
 
-            // 1. Extruded 3D side pedestal / shadow beneath elevated tile
+            // Extruded pedestal shadow
             if (isVellum) {
               ctx.fillStyle = `rgba(20, 18, 16, ${(0.13 * e).toFixed(3)})`
               ctx.fillRect(tx + 3, y + pad + 2, tw, th)
+            } else if (isRosePine) {
+              ctx.fillStyle = `rgba(190, 24, 93, ${(0.34 * e).toFixed(3)})`
+              ctx.fillRect(tx, ty + th, tw, Math.max(2, lift * 0.65))
             } else {
               ctx.fillStyle = `rgba(124, 45, 18, ${(0.36 * e).toFixed(3)})`
               ctx.fillRect(tx, ty + th, tw, Math.max(2, lift * 0.65))
             }
 
-            // 2. Elevated tile top face
+            // Elevated top face
             if (isVellum) {
               ctx.fillStyle = `rgba(255, 248, 235, ${(0.55 + 0.4 * e).toFixed(3)})`
               ctx.fillRect(tx, ty, tw, th)
               ctx.strokeStyle = `rgba(194, 65, 12, ${(0.35 + 0.6 * e).toFixed(3)})`
               ctx.lineWidth = 1.5
+              ctx.strokeRect(tx, ty, tw, th)
+            } else if (isRosePine) {
+              const isPineMint = (r + c) % 5 === 0
+              ctx.fillStyle = isPineMint
+                ? `rgba(110, 231, 183, ${(0.08 + 0.22 * e).toFixed(3)})`
+                : `rgba(255, 107, 169, ${(0.10 + 0.26 * e).toFixed(3)})`
+              ctx.fillRect(tx, ty, tw, th)
+              ctx.strokeStyle = isPineMint
+                ? `rgba(110, 231, 183, ${(0.35 + 0.6 * e).toFixed(3)})`
+                : `rgba(255, 107, 169, ${(0.38 + 0.6 * e).toFixed(3)})`
+              ctx.lineWidth = 1.4
               ctx.strokeRect(tx, ty, tw, th)
             } else {
               const isEmeraldTile = (r + c) % 5 === 0
@@ -168,13 +196,15 @@ export function InteractiveDpBackground() {
               ctx.strokeRect(tx, ty, tw, th)
             }
 
-            // 3. Micro DSA token inside strongly elevated tiles
             if (e > 0.3) {
-              const token = DSA_TOKENS[(r * 7 + c * 3) % DSA_TOKENS.length]
+              const bank = isRosePine ? POOKIE_TOKENS : DSA_TOKENS
+              const token = bank[(r * 7 + c * 3) % bank.length]
               ctx.font = '600 9px ui-monospace, monospace'
               ctx.fillStyle = isVellum
                 ? `rgba(154, 52, 18, ${(0.75 * e).toFixed(3)})`
-                : `rgba(253, 186, 116, ${(0.82 * e).toFixed(3)})`
+                : isRosePine
+                  ? `rgba(251, 207, 232, ${(0.88 * e).toFixed(3)})`
+                  : `rgba(253, 186, 116, ${(0.82 * e).toFixed(3)})`
               ctx.fillText(token, tx + 5, ty + th * 0.58)
             }
           }
@@ -193,11 +223,10 @@ export function InteractiveDpBackground() {
     window.addEventListener('mousemove', onMouseMove, { passive: true })
     window.addEventListener('mouseleave', onMouseLeave)
 
-    // Redraw static grid lines immediately whenever theme switches between Arena Dark and Vellum Light
     const themeObserver = new MutationObserver(() => startLoop())
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['class'],
+      attributeFilter: ['class', 'data-dia-theme'],
     })
 
     return () => {

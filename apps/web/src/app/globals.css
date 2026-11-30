@@ -3,26 +3,29 @@
 @tailwind utilities;
 
 :root {
-  /* Dark Default: Rust DP Matrix Arena */
+  /* Theme 1 (Default Dark): Rust DP Matrix Arena */
   --dia-bg: #0c0c0f;
   --dia-surface: rgba(20, 20, 26, 0.94);
   --dia-surface-solid: #14141a;
   --dia-sub: rgba(13, 13, 18, 0.92);
   --dia-elevated: #1c1c24;
-  --dia-border: rgba(249, 115, 22, 0.26);
+  --dia-border: rgba(249, 115, 22, 0.28);
   --dia-border-subtle: rgba(255, 255, 255, 0.09);
   --dia-fg: #f4f4f5;
   --dia-muted: #a1a1aa;
   --dia-accent: #f97316;
-  --dia-accent-strong: #ea580c;
+  --dia-accent-strong: #c2410c;
+  --dia-accent-fg: #ffffff;
+  --dia-secondary: #10b981;
   --dia-emerald: #10b981;
   --dia-card-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.72);
   --dia-tile-glow: rgba(249, 115, 22, 0.34);
   --dia-tile-glow-2: rgba(16, 185, 129, 0.22);
+  --dia-grid-line: rgba(249, 115, 22, 0.12);
 }
 
 html.theme-vellum {
-  /* Light Mode: Oxide Spec Vellum */
+  /* Theme 2 (Light Mode): Oxide Spec Vellum */
   --dia-bg: #f5f1e8;
   --dia-surface: rgba(255, 253, 249, 0.95);
   --dia-surface-solid: #fffdf9;
@@ -33,11 +36,36 @@ html.theme-vellum {
   --dia-fg: #141210;
   --dia-muted: #57534e;
   --dia-accent: #c2410c;
-  --dia-accent-strong: #9a3412;
+  --dia-accent-strong: #c2410c;
+  --dia-accent-fg: #ffffff;
+  --dia-secondary: #047857;
   --dia-emerald: #047857;
   --dia-card-shadow: 3px 3px 0px rgba(20, 18, 16, 0.85);
   --dia-tile-glow: rgba(234, 88, 12, 0.24);
   --dia-tile-glow-2: rgba(217, 119, 6, 0.18);
+  --dia-grid-line: rgba(194, 65, 12, 0.12);
+}
+
+html.theme-rose-pine {
+  /* Theme 3 (Pink & Black): Rosé'n Pine — Zesty & Pookie Noir */
+  --dia-bg: #0b080f;
+  --dia-surface: rgba(21, 16, 28, 0.95);
+  --dia-surface-solid: #15101c;
+  --dia-sub: rgba(29, 21, 39, 0.94);
+  --dia-elevated: #231930;
+  --dia-border: rgba(255, 107, 169, 0.34);
+  --dia-border-subtle: rgba(251, 207, 232, 0.13);
+  --dia-fg: #fdf2f8;
+  --dia-muted: #c8a8c6;
+  --dia-accent: #ff6ba9;
+  --dia-accent-strong: #f43f8e;
+  --dia-accent-fg: #140812;
+  --dia-secondary: #6ee7b7;
+  --dia-emerald: #6ee7b7;
+  --dia-card-shadow: 0 18px 40px -14px rgba(10, 4, 14, 0.85), 0 0 24px -10px rgba(255, 107, 169, 0.2);
+  --dia-tile-glow: rgba(255, 107, 169, 0.42);
+  --dia-tile-glow-2: rgba(110, 231, 183, 0.24);
+  --dia-grid-line: rgba(255, 107, 169, 0.14);
 }
 
 @layer base {
@@ -54,7 +82,7 @@ html.theme-vellum {
   }
 }
 
-/* Harmonize legacy Tailwind light utility classes across all subpages in Rust DP Arena Dark Mode */
+/* Harmonize any residual Tailwind light classes across both dark themes (arena + rose-pine) */
 html:not(.theme-vellum) .min-h-screen.bg-gray-50,
 html:not(.theme-vellum) .min-h-screen.bg-slate-50,
 html:not(.theme-vellum) .min-h-screen.bg-gray-100,
@@ -74,40 +102,8 @@ html:not(.theme-vellum) .bg-gray-50,
 html:not(.theme-vellum) .bg-gray-100,
 html:not(.theme-vellum) .bg-slate-50,
 html:not(.theme-vellum) .bg-slate-100 {
-  background-color: #101015 !important;
-  color: #e4e4e7 !important;
-}
-
-html:not(.theme-vellum) .bg-gray-200,
-html:not(.theme-vellum) .bg-slate-200 {
-  background-color: #20202a !important;
-  color: #e4e4e7 !important;
-}
-
-html:not(.theme-vellum) .bg-blue-50,
-html:not(.theme-vellum) .bg-indigo-50 {
-  background-color: rgba(249, 115, 22, 0.1) !important;
-  border-color: rgba(249, 115, 22, 0.28) !important;
-  color: #fed7aa !important;
-}
-
-html:not(.theme-vellum) .bg-amber-50 {
-  background-color: rgba(245, 158, 11, 0.1) !important;
-  border-color: rgba(245, 158, 11, 0.28) !important;
-  color: #fde68a !important;
-}
-
-html:not(.theme-vellum) .bg-green-50,
-html:not(.theme-vellum) .bg-emerald-50 {
-  background-color: rgba(16, 185, 129, 0.12) !important;
-  border-color: rgba(16, 185, 129, 0.3) !important;
-  color: #a7f3d0 !important;
-}
-
-html:not(.theme-vellum) .bg-red-50 {
-  background-color: rgba(239, 68, 68, 0.12) !important;
-  border-color: rgba(239, 68, 68, 0.3) !important;
-  color: #fecaca !important;
+  background-color: var(--dia-sub) !important;
+  color: var(--dia-fg) !important;
 }
 
 html:not(.theme-vellum) .border-gray-200,
@@ -116,62 +112,40 @@ html:not(.theme-vellum) .border-gray-100,
 html:not(.theme-vellum) .border-slate-200,
 html:not(.theme-vellum) .border-slate-300,
 html:not(.theme-vellum) .border-slate-100 {
-  border-color: rgba(255, 255, 255, 0.11) !important;
+  border-color: var(--dia-border-subtle) !important;
 }
 
 html.theme-vellum .bg-white {
   background-color: var(--dia-surface-solid) !important;
 }
 
-html.theme-vellum .border-gray-200,
-html.theme-vellum .border-slate-200 {
-  border-color: rgba(20, 18, 16, 0.22) !important;
-}
-
 html:not(.theme-vellum) .text-gray-900,
 html:not(.theme-vellum) .text-gray-800,
 html:not(.theme-vellum) .text-slate-900,
 html:not(.theme-vellum) .text-slate-800 {
-  color: #f4f4f5 !important;
+  color: var(--dia-fg) !important;
 }
 
 html:not(.theme-vellum) .text-gray-700,
 html:not(.theme-vellum) .text-gray-600,
 html:not(.theme-vellum) .text-slate-700,
 html:not(.theme-vellum) .text-slate-600 {
-  color: #d4d4d8 !important;
+  color: var(--dia-fg) !important;
+  opacity: 0.88;
 }
 
 html:not(.theme-vellum) .text-gray-500,
 html:not(.theme-vellum) .text-slate-500,
 html:not(.theme-vellum) .text-slate-400 {
-  color: #a1a1aa !important;
-}
-
-html:not(.theme-vellum) .text-blue-900,
-html:not(.theme-vellum) .text-blue-800,
-html:not(.theme-vellum) .text-blue-700 {
-  color: #fdba74 !important;
-}
-
-html:not(.theme-vellum) .text-amber-950,
-html:not(.theme-vellum) .text-amber-900,
-html:not(.theme-vellum) .text-amber-800 {
-  color: #fcd34d !important;
-}
-
-html:not(.theme-vellum) .text-green-800,
-html:not(.theme-vellum) .text-emerald-900,
-html:not(.theme-vellum) .text-emerald-800 {
-  color: #6ee7b7 !important;
+  color: var(--dia-muted) !important;
 }
 
 html:not(.theme-vellum) input,
 html:not(.theme-vellum) textarea,
 html:not(.theme-vellum) select {
-  background-color: #0b0b0f !important;
-  color: #f4f4f5 !important;
-  border-color: rgba(249, 115, 22, 0.28) !important;
+  background-color: var(--dia-bg) !important;
+  color: var(--dia-fg) !important;
+  border-color: var(--dia-border) !important;
 }
 
 html.theme-vellum input,
@@ -182,10 +156,7 @@ html.theme-vellum select {
   border-color: rgba(20, 18, 16, 0.35) !important;
 }
 
-/*
- * MotionCard — Crisp typography with subtle mouse-tracking blurred glowing DP tiles
- * strictly on z-index 0 (NO stacked backdrop-filter so subpixel font rendering stays razor-sharp).
- */
+/* MotionCard — Crisp typography + mouse-tracking blurred glowing DP tiles underneath */
 .dia-motion-card {
   position: relative;
   overflow: hidden;
@@ -215,15 +186,15 @@ html.theme-vellum select {
     ),
     repeating-linear-gradient(
       0deg,
-      rgba(249, 115, 22, 0.12) 0px,
-      rgba(249, 115, 22, 0.12) 1px,
+      var(--dia-grid-line) 0px,
+      var(--dia-grid-line) 1px,
       transparent 1px,
       transparent 28px
     ),
     repeating-linear-gradient(
       90deg,
-      rgba(249, 115, 22, 0.12) 0px,
-      rgba(249, 115, 22, 0.12) 1px,
+      var(--dia-grid-line) 0px,
+      var(--dia-grid-line) 1px,
       transparent 1px,
       transparent 28px
     );
@@ -231,7 +202,7 @@ html.theme-vellum select {
 }
 
 .dia-motion-card:hover .dia-motion-card-tiles {
-  opacity: 0.65;
+  opacity: 0.72;
 }
 
 .dia-motion-card-veil {
@@ -240,7 +211,7 @@ html.theme-vellum select {
   pointer-events: none;
   z-index: 1;
   background: var(--dia-surface);
-  opacity: 0.82;
+  opacity: 0.84;
 }
 
 .dia-motion-card-content {

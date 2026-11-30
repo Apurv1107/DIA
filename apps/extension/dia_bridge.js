@@ -1,5 +1,5 @@
-// Content script injected ONLY on DIA localhost (:3001 / :3000).
-// Bridges 1-Click Account Sync between the Next.js UI and the Chrome/Edge background worker.
+// Content script injected ONLY on authorized DIA web origins.
+// Bridges 1-Click Account Sync AND 1-Click Code Editor Judge Submission between DIA UI and Chrome worker.
 
 (function () {
   document.documentElement.dataset.diaCompanion = "installed";
@@ -12,9 +12,10 @@
   }
 
   window.addEventListener("message", (event) => {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== window.location.origin) return;
+
     if (event.data?.type === "DIA_PING_COMPANION") {
-      window.postMessage({ type: "DIA_PONG_COMPANION", version: "3.0.0" }, window.location.origin);
+      window.postMessage({ type: "DIA_PONG_COMPANION", version: "4.0.0" }, window.location.origin);
       return;
     }
 
@@ -27,6 +28,26 @@
             {
               type: "DIA_ONE_CLICK_SYNC_RESULT",
               ...(response || { ok: false, error: "Extension worker did not respond" }),
+            },
+            window.location.origin
+          );
+        }
+      );
+      return;
+    }
+
+    if (event.data?.type === "DIA_ONE_CLICK_SUBMIT_CODE") {
+      const payload = event.data.payload || {};
+      if (typeof payload.sourceCode !== "string" || typeof payload.targetUrl !== "string") {
+        return;
+      }
+      chrome.runtime.sendMessage(
+        { action: "prepareJudgeSubmit", payload },
+        (response) => {
+          window.postMessage(
+            {
+              type: "DIA_ONE_CLICK_SUBMIT_ACK",
+              ...(response || { ok: false }),
             },
             window.location.origin
           );

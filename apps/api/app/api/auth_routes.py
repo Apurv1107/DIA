@@ -26,6 +26,9 @@ from app.models import Profile
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
+# Precomputed dummy bcrypt hash to make missing-user login timing indistinguishable
+_DUMMY_BCRYPT_HASH = get_password_hash("dia-constant-time-dummy-secret")
+
 
 class UserRegister(BaseModel):
     email: EmailStr
@@ -95,6 +98,7 @@ async def login(user_in: UserLogin, db: DbSession) -> Any:
     normalized_email = user_in.email.strip().lower()
     user = db.query(Profile).filter(func.lower(Profile.email) == normalized_email).first()
     if not user:
+        verify_password(user_in.password, _DUMMY_BCRYPT_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",

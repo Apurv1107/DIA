@@ -6,6 +6,7 @@ import { Button } from '@/components/Button'
 import { Navbar } from '@/components/Navbar'
 import { MotionCard } from '@/components/MotionCard'
 import { useRouter } from 'next/navigation'
+import { Code2, Headphones, Lightbulb, Pause, Play, Search, Sparkles, Square, Zap } from 'lucide-react'
 
 const DEMO_BARS = [1, 8, 6, 2, 5, 4, 8, 7]
 
@@ -120,7 +121,7 @@ export default function Home() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[var(--dia-accent)]" />
       </div>
     )
   }
@@ -139,7 +140,8 @@ export default function Home() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-5">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[var(--dia-border)] bg-[var(--dia-sub)] text-xs font-mono font-semibold text-[var(--dia-accent)]">
-                🦀 RUST DP MATRIX ARENA · INTERACTIVE DSA COACH
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>DIA ARENA · INTERACTIVE DSA COACH</span>
               </div>
 
               <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight leading-tight text-[var(--dia-fg)]">
@@ -172,7 +174,12 @@ export default function Home() {
                   onClick={handleInstantDemo}
                   disabled={submitting}
                 >
-                  {submitting ? 'Launching Arena...' : '⚡ Try Instant Demo Account'}
+                  <Zap className="w-4 h-4 text-[var(--dia-accent)]" />
+                  <span>{submitting ? 'Launching Arena...' : 'Try Instant Demo Account'}</span>
+                </Button>
+                <Button variant="ghost" size="lg" href="/playground">
+                  <Code2 className="w-4 h-4" />
+                  <span>Open Code Editor</span>
                 </Button>
               </div>
             </div>
@@ -195,7 +202,7 @@ export default function Home() {
                         }}
                         className={`text-left p-2.5 rounded-lg border transition-all ${
                           isSelected
-                            ? 'border-[var(--dia-accent)] bg-orange-500/15 shadow-sm'
+                            ? 'border-[var(--dia-accent)] bg-[var(--dia-sub)] shadow-sm ring-1 ring-[var(--dia-accent)]/40'
                             : 'border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] opacity-80 hover:opacity-100'
                         }`}
                       >
@@ -211,20 +218,26 @@ export default function Home() {
                 {/* Stage Coaching Insights */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                   <div className="p-3 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
-                    <span className="font-bold text-rose-400">🔍 Spot the Bottleneck: </span>
+                    <span className="inline-flex items-center gap-1 font-bold text-rose-400 mr-1">
+                      <Search className="w-3.5 h-3.5" />
+                      <span>Spot the Bottleneck:</span>
+                    </span>
                     <span className="text-[var(--dia-muted)]">{activeStage.bottleneck}</span>
                   </div>
                   <div className="p-3 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
-                    <span className="font-bold text-emerald-400">💡 Optimal Thinker Leap: </span>
+                    <span className="inline-flex items-center gap-1 font-bold text-[var(--dia-secondary)] mr-1">
+                      <Lightbulb className="w-3.5 h-3.5" />
+                      <span>Optimal Thinker Leap:</span>
+                    </span>
                     <span className="text-[var(--dia-muted)]">{activeStage.mentalLeap}</span>
                   </div>
                 </div>
 
                 {/* Fun Interactive Container Bars */}
-                <div className="rounded-xl p-4 bg-[#09090d] text-zinc-100 border border-orange-500/25 space-y-3">
+                <div className="rounded-xl p-4 bg-[var(--dia-bg)] text-[var(--dia-fg)] border border-[var(--dia-border)] space-y-3">
                   <div className="flex flex-wrap justify-between items-center gap-2 text-xs font-mono">
-                    <span className="text-orange-300">{activeFrame.caption}</span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                    <span className="text-[var(--dia-accent)] font-semibold">{activeFrame.caption}</span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--dia-sub)] border border-[var(--dia-secondary)]/40 text-[var(--dia-secondary)] font-bold">
                       Water Area = {activeFrame.area}
                     </span>
                   </div>
@@ -241,20 +254,20 @@ export default function Home() {
                         >
                           {inside && (
                             <div
-                              className="absolute bottom-5 inset-x-0 bg-orange-500/20 border-t-2 border-dashed border-orange-400 transition-all duration-300"
+                              className="absolute bottom-5 inset-x-0 bg-[var(--dia-accent)]/20 border-t-2 border-dashed border-[var(--dia-accent)] transition-all duration-300"
                               style={{ height: `${Math.round((waterLevel / 8) * 80)}%` }}
                             />
                           )}
-                          <span className="text-[10px] font-mono mb-1 z-10 text-zinc-300">{h}</span>
+                          <span className="text-[10px] font-mono mb-1 z-10 text-[var(--dia-muted)]">{h}</span>
                           <div
                             className={`w-full max-w-[24px] rounded-t transition-all duration-300 z-10 ${
                               isPtr
-                                ? 'bg-orange-500 shadow-lg shadow-orange-500/40 scale-105'
-                                : 'bg-zinc-700 group-hover:bg-zinc-500'
+                                ? 'bg-[var(--dia-accent-strong)] shadow-md scale-105'
+                                : 'bg-[var(--dia-muted)]/40 group-hover:bg-[var(--dia-muted)]/70'
                             }`}
                             style={{ height: `${Math.round((h / 8) * 80)}%` }}
                           />
-                          <span className="text-[10px] font-mono mt-1 z-10 text-orange-400 font-bold">
+                          <span className="text-[10px] font-mono mt-1 z-10 text-[var(--dia-accent)] font-bold">
                             {i === activeFrame.l ? 'L↑' : i === activeFrame.r ? 'R↑' : i}
                           </span>
                         </div>
@@ -271,7 +284,8 @@ export default function Home() {
                         variant="primary"
                         onClick={() => setPlaying((p) => !p)}
                       >
-                        {playing ? '⏸ Pause Sim' : '▶ Play Sim'}
+                        {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        <span>{playing ? 'Pause Sim' : 'Play Sim'}</span>
                       </Button>
                       {[0, 1, 2].map((idx) => (
                         <button
@@ -280,8 +294,8 @@ export default function Home() {
                           onClick={() => setStepIdx(idx)}
                           className={`px-2.5 py-1 rounded text-xs font-mono ${
                             stepIdx === idx
-                              ? 'bg-orange-600 text-white font-bold'
-                              : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                              ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] font-bold'
+                              : 'bg-[var(--dia-sub)] text-[var(--dia-muted)] border border-[var(--dia-border-subtle)] hover:text-[var(--dia-fg)]'
                           }`}
                         >
                           S{idx + 1}
@@ -292,9 +306,10 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={toggleEasyVoice}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold hover:bg-emerald-500/30 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-secondary)]/45 text-[var(--dia-secondary)] text-xs font-semibold hover:border-[var(--dia-secondary)] transition-colors"
                     >
-                      {speaking ? '⏹ Stop Voice Coach' : '🎧 Listen Easy On-the-Go'}
+                      {speaking ? <Square className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
+                      <span>{speaking ? 'Stop Voice Coach' : 'Listen Easy On-the-Go'}</span>
                     </button>
                   </div>
                 </div>

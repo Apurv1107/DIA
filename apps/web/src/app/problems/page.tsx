@@ -8,6 +8,7 @@ import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { Problem } from '@/types'
+import { Compass, Eye, PlusCircle, Sparkles } from 'lucide-react'
 
 function getDifficultyPillStyle(difficulty?: string | null) {
   switch ((difficulty || 'medium').toLowerCase()) {
@@ -62,9 +63,9 @@ export default function ProblemsPage() {
         {/* Header & Harmonized Controls */}
         <div className="flex flex-col lg:flex-row justify-between lg:items-end gap-5 mb-7">
           <div>
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono font-semibold tracking-wider text-[var(--dia-accent)] uppercase mb-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--dia-accent)]" />
-              Interactive Study Nodes · {problems.length} {problems.length === 1 ? 'Problem' : 'Problems'}
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold tracking-wider text-[var(--dia-accent)] uppercase mb-1">
+              <Compass className="w-3.5 h-3.5" />
+              <span>Interactive Study Nodes · {problems.length} {problems.length === 1 ? 'Problem' : 'Problems'}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--dia-fg)]">
               Problem Explorer
@@ -92,7 +93,7 @@ export default function ProblemsPage() {
                       onClick={() => setDifficultyFilter(lvl)}
                       className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
                         difficultyFilter === lvl
-                          ? 'bg-orange-600 text-white'
+                          ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
                           : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                       }`}
                     >
@@ -103,14 +104,15 @@ export default function ProblemsPage() {
               </>
             )}
             <Button variant="primary" href="/problems/new">
-              Import Problem
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Import Problem</span>
             </Button>
           </div>
         </div>
 
         {loading ? (
           <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-11 w-11 border-b-2 border-orange-500" />
+            <div className="animate-spin rounded-full h-11 w-11 border-b-2 border-[var(--dia-accent)]" />
           </div>
         ) : problems.length === 0 ? (
           <MotionCard className="p-12 text-center max-w-lg mx-auto">
@@ -210,10 +212,12 @@ export default function ProblemsPage() {
                     </span>
                     <div className="flex items-center gap-2">
                       <Button variant="outline" size="sm" href={`/problems/${p.id}`}>
-                        View
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View</span>
                       </Button>
                       <Button variant="primary" size="sm" href={`/problems/${p.id}/analyze`}>
-                        Analyze
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Analyze</span>
                       </Button>
                     </div>
                   </div>

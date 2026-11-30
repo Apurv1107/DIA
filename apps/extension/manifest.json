@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "DIA Companion — 1-Click Account & Official AC Sync",
-  "version": "3.0.0",
-  "description": "One-click account verification and automatic Accepted (AC) submission sync across LeetCode, Codeforces, CodeChef, and GeeksforGeeks for DIA.",
-  "permissions": ["storage", "cookies"],
+  "name": "DIA Companion — 1-Click Account, Editor Submit & Official AC Sync",
+  "version": "4.0.0",
+  "description": "One-click account verification, 1-click Code Editor submission to judges, and automatic Accepted (AC) sync across LeetCode, Codeforces, CodeChef, and GeeksforGeeks.",
+  "permissions": ["storage", "cookies", "tabs"],
   "host_permissions": [
     "http://localhost:3001/*",
     "http://localhost:3000/*",
     "http://localhost:8001/*",
     "http://localhost:8000/*",
+    "https://dia-three-gray.vercel.app/*",
+    "https://dia-api-7lpq.onrender.com/*",
     "https://leetcode.com/*",
     "https://codeforces.com/*",
     "https://www.codechef.com/*",
@@ -25,7 +27,11 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://localhost:3001/*", "http://localhost:3000/*"],
+      "matches": [
+        "http://localhost:3001/*",
+        "http://localhost:3000/*",
+        "https://dia-three-gray.vercel.app/*"
+      ],
       "js": ["dia_bridge.js"],
       "run_at": "document_idle"
     },
@@ -35,8 +41,11 @@
         "https://www.geeksforgeeks.org/problems/*",
         "https://practice.geeksforgeeks.org/problems/*",
         "https://www.codechef.com/*problems/*",
+        "https://www.codechef.com/submit/*",
         "https://codeforces.com/problemset/problem/*",
-        "https://codeforces.com/contest/*/problem/*"
+        "https://codeforces.com/contest/*/problem/*",
+        "https://codeforces.com/problemset/submit*",
+        "https://codeforces.com/contest/*/submit*"
       ],
       "js": ["judge_watcher.js"],
       "run_at": "document_idle"

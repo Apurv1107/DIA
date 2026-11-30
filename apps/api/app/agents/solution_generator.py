@@ -33,7 +33,7 @@ For each approach, provide:
 - `time_complexity` & `space_complexity` (Big O)
 - `correctness_notes` & `trade_offs`
 
-Include all 3 stages (`brute_force`, `optimized`, `optimal`) whenever a meaningful intermediate step exists; otherwise provide `brute_force` and `optimal`.
+IMPORTANT: Always output all 3 stages (`brute_force`, `optimized`, `optimal`) with working `python_code`, `cpp_code`, and `rust_code` implementations so the learner can inspect and compare each progressive step cleanly.
 Return valid JSON matching the provided schema."""
 
 

@@ -21,8 +21,18 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'DIA — DSA Intelligence Agent',
   description:
-    'Master Brute Force → Better → Optimal DSA thinking with interactive visual simulations, on-the-go neural TTS, and verified judge sync.',
+    'Master Brute Force → Better → Optimal DSA thinking with interactive simulations, user-kernel multi-language code editor, neural TTS, and verified judge sync.',
 }
+
+const PRE_PAINT_THEME_SCRIPT = `
+try {
+  var t = window.localStorage.getItem('dia_theme') || 'arena';
+  var r = document.documentElement;
+  if (t === 'vellum') r.classList.add('theme-vellum');
+  if (t === 'rose-pine') r.classList.add('theme-rose-pine');
+  r.dataset.diaTheme = (t === 'vellum' || t === 'rose-pine') ? t : 'arena';
+} catch (e) {}
+`
 
 export default function RootLayout({
   children,
@@ -35,7 +45,10 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${inter.variable} ${jetbrainsMono.variable}`}
     >
-      <body className={`${inter.className} antialiased relative min-h-screen selection:bg-orange-500/30`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT }} />
+      </head>
+      <body className={`${inter.className} antialiased relative min-h-screen selection:bg-[var(--dia-accent)]/30`}>
         <ThemeProvider>
           <InteractiveDpBackground />
           <div className="relative z-10 min-h-screen">{children}</div>

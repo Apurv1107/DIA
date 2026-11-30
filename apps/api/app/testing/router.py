@@ -1,7 +1,7 @@
 """API routes for advanced testing: boundary, randomized, differential."""
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, HTTPException, status, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.api.deps import DbSession, CurrentUser
 from app.testing.generator import (
     BoundaryGenerator,
@@ -15,32 +15,32 @@ router = APIRouter(prefix="/api/v1/testing", tags=["testing"])
 
 
 class BoundaryRequest(BaseModel):
-    min_val: Optional[int] = -10**9
-    max_val: Optional[int] = 10**9
-    max_len: Optional[int] = 100
+    min_val: int = Field(default=-10**9, ge=-10**12, le=10**12)
+    max_val: int = Field(default=10**9, ge=-10**12, le=10**12)
+    max_len: int = Field(default=100, ge=1, le=500)
 
 
 class RandomizedRequest(BaseModel):
-    count: Optional[int] = 20
-    min_val: Optional[int] = -1000
-    max_val: Optional[int] = 1000
-    count_range: Optional[List[int]] = [1, 100]
-    seed: Optional[int] = 42
+    count: int = Field(default=20, ge=1, le=200)
+    min_val: int = Field(default=-1000, ge=-10**9, le=10**9)
+    max_val: int = Field(default=1000, ge=-10**9, le=10**9)
+    count_range: List[int] = Field(default=[1, 100], min_length=2, max_length=2)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
 
 class TestSuiteRequest(BaseModel):
-    problem_title: str
-    constraints: Optional[list] = []
-    examples: Optional[list] = []
-    num_randomized: Optional[int] = 20
-    seed: Optional[int] = 42
+    problem_title: str = Field(..., min_length=1, max_length=300)
+    constraints: List[Any] = Field(default_factory=list, max_length=50)
+    examples: List[Any] = Field(default_factory=list, max_length=20)
+    num_randomized: int = Field(default=20, ge=1, le=200)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
 
 class DifferentialRequest(BaseModel):
-    num_cases: Optional[int] = 50
-    min_val: Optional[int] = -1000
-    max_val: Optional[int] = 1000
-    seed: Optional[int] = 42
+    num_cases: int = Field(default=50, ge=1, le=200)
+    min_val: int = Field(default=-1000, ge=-10**9, le=10**9)
+    max_val: int = Field(default=1000, ge=-10**9, le=10**9)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
 
 @router.post("/boundary", response_model=List[Dict[str, Any]])

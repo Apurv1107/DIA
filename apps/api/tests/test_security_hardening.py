@@ -1,0 +1,138 @@
+"""Security & Attack Prevention tests for DIA API V4.0.
+
+Covers:
+1. SSRF URL substring bypass prevention (platform_detector & /api/v1/ingest/url)
+2. HTTP Security headers (X-Content-Type-Options, X-Frame-Options, Referrer-Policy)
+3. Sliding-window rate limiter 429 enforcement & Retry-After header
+4. Testing endpoint DoS bounds validation (422 on oversized count/max_len)
+5. Sandbox execution payload cap (>64KB rejected cleanly)
+6. OAuth JWT fragment delivery verification (#token= rather than ?token=)
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.core.auth import create_access_token
+from app.core.rate_limit import RateLimitMiddleware
+from app.ingestion.platform_detector import detect_platform, is_supported_platform
+
+client = TestClient(app)
+
+
+def _auth_headers() -> dict[str, str]:
+    tok = create_access_token({"sub": "00000000-0000-0000-0000-000000000001", "email": "sec@example.com"})
+    return {"Authorization": f"Bearer {tok}"}
+
+
+@pytest.mark.parametrize(
+    "malicious_url",
+    [
+        "http://169.254.169.254/latest/meta-data/?leetcode.com",
+        "http://127.0.0.1:8001/health?codeforces.com",
+        "https://evil.com/leetcode.com/problems/two-sum/",
+        "https://leetcode.com.evil.org/problems/two-sum/",
+        "https://user:pass@leetcode.com/problems/two-sum/",
+        "http://leetcode.com:8080/problems/two-sum/",
+        "ftp://leetcode.com/problems/two-sum/",
+        "https://[::1]/problems/codechef.com",
+    ],
+)
+def test_ssrf_url_bypasses_are_rejected(malicious_url: str):
+    assert is_supported_platform(malicious_url) is False
+    info = detect_platform(malicious_url)
+    assert info.platform == "unknown"
+    assert info.confidence == 0.0
+
+
+@pytest.mark.parametrize(
+    "valid_url,expected_platform,expected_id",
+    [
+        ("https://leetcode.com/problems/two-sum/description/", "leetcode", "two-sum"),
+        ("https://www.codeforces.com/contest/2276/problem/F", "codeforces", "2276F"),
+        ("https://codeforces.com/problemset/problem/1900/A", "codeforces", "1900A"),
+        ("https://www.codechef.com/problems/FLOW001", "codechef", "FLOW001"),
+        ("https://practice.geeksforgeeks.org/problems/subarray-with-given-sum-1587115621/1", "gfg", "subarray-with-given-sum-1587115621"),
+    ],
+)
+def test_legitimate_platform_urls_still_resolve(valid_url: str, expected_platform: str, expected_id: str):
+    assert is_supported_platform(valid_url) is True
+    info = detect_platform(valid_url)
+    assert info.platform == expected_platform
+    assert info.problem_identifier == expected_id
+
+
+def test_ingest_url_blocks_ssrf_with_400():
+    RateLimitMiddleware.reset()
+    res = client.post(
+        "/api/v1/ingest/url",
+        json={"problem_url": "http://169.254.169.254/latest/meta-data/?leetcode.com"},
+        headers=_auth_headers(),
+    )
+    assert res.status_code == 400
+    assert "Unsupported platform" in res.json()["detail"]
+
+
+def test_security_headers_attached_to_responses():
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert res.headers.get("X-Frame-Options") == "DENY"
+    assert res.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+
+def test_rate_limiter_enforces_429_and_resets(monkeypatch):
+    monkeypatch.delenv("DIA_DISABLE_RATE_LIMIT", raising=False)
+    RateLimitMiddleware.reset()
+    try:
+        limit, _ = RateLimitMiddleware.GROUP_LIMITS["auth"]
+        ip_header = {"X-Forwarded-For": "198.51.100.77"}
+        for _ in range(limit):
+            r = client.post(
+                "/api/v1/auth/login",
+                json={"email": "invalid_user@example.com", "password": "wrong"},
+                headers=ip_header,
+            )
+            assert r.status_code in (401, 422, 500)
+        blocked = client.post(
+            "/api/v1/auth/login",
+            json={"email": "invalid_user@example.com", "password": "wrong"},
+            headers=ip_header,
+        )
+        assert blocked.status_code == 429
+        assert "Retry-After" in blocked.headers
+    finally:
+        RateLimitMiddleware.reset()
+
+
+def test_testing_endpoints_reject_unbounded_dos_payloads():
+    RateLimitMiddleware.reset()
+    headers = _auth_headers()
+    r1 = client.post("/api/v1/testing/randomized", json={"count": 50000}, headers=headers)
+    assert r1.status_code == 422
+    r2 = client.post("/api/v1/testing/boundary", json={"max_len": 100000}, headers=headers)
+    assert r2.status_code == 422
+    r3 = client.post("/api/v1/testing/differential", json={"num_cases": 9999}, headers=headers)
+    assert r3.status_code == 422
+
+
+def test_execute_endpoint_rejects_oversized_source_payload():
+    RateLimitMiddleware.reset()
+    headers = _auth_headers()
+    huge_code = "print('x')\n" * 10000  # > 65536 chars
+    res = client.post(
+        "/api/v1/execute",
+        json={"source_code": huge_code, "language": "python", "memory": "16g", "cpus": "16"},
+        headers=headers,
+    )
+    assert res.status_code in (400, 422)
+
+
+def test_oauth_callback_code_uses_fragment_delivery():
+    import inspect
+    from app.api import oauth_routes
+
+    src = inspect.getsource(oauth_routes.oauth_provider_callback)
+    token_branch = src.split("jwt_token = create_access_token")[-1]
+    assert "/oauth/callback#{q}" in token_branch
+    assert "/oauth/callback?{q}" not in token_branch

@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react'
 
-export type DiaTheme = 'arena' | 'vellum'
+export type DiaTheme = 'arena' | 'vellum' | 'rose-pine'
 
 interface ThemeContextValue {
   theme: DiaTheme
@@ -16,27 +16,33 @@ const ThemeContext = createContext<ThemeContextValue>({
   setTheme: () => {},
 })
 
+function applyThemeClasses(next: DiaTheme) {
+  const root = document.documentElement
+  root.classList.toggle('theme-vellum', next === 'vellum')
+  root.classList.toggle('theme-rose-pine', next === 'rose-pine')
+  root.dataset.diaTheme = next
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<DiaTheme>('arena')
 
   useEffect(() => {
     const saved = window.localStorage.getItem('dia_theme') as DiaTheme | null
-    const initial: DiaTheme = saved === 'vellum' ? 'vellum' : 'arena'
+    const initial: DiaTheme =
+      saved === 'vellum' || saved === 'rose-pine' || saved === 'arena' ? saved : 'arena'
     setThemeState(initial)
-    document.documentElement.classList.toggle('theme-vellum', initial === 'vellum')
-    document.documentElement.dataset.diaTheme = initial
+    applyThemeClasses(initial)
   }, [])
 
   const setTheme = (next: DiaTheme) => {
     setThemeState(next)
     window.localStorage.setItem('dia_theme', next)
-    document.documentElement.classList.toggle('theme-vellum', next === 'vellum')
-    document.documentElement.dataset.diaTheme = next
+    applyThemeClasses(next)
     window.dispatchEvent(new CustomEvent('dia-theme-change', { detail: next }))
   }
 
   const toggleTheme = () => {
-    setTheme(theme === 'arena' ? 'vellum' : 'arena')
+    setTheme(theme === 'vellum' ? 'arena' : 'vellum')
   }
 
   return (

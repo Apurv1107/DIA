@@ -286,6 +286,7 @@ def execute_cpp(
             "--user", "65534:65534",
             "-v", f"{host_tmpdir}:{workdir}:ro",
             "-w", workdir,
+            CPP_IMAGE,
             f"./{binary_name}",
         ]
 

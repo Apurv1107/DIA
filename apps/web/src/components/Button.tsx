@@ -22,14 +22,14 @@ export function Button({
   [key: string]: unknown
 }) {
   const base =
-    'inline-flex items-center justify-center rounded-lg font-semibold transition-all duration-150 disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98]'
+    'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-all duration-150 disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98]'
   const variants = {
     primary:
-      'bg-orange-600 text-white hover:bg-orange-500 shadow-sm shadow-orange-600/25 border border-orange-500/40',
+      'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] hover:brightness-110 shadow-sm border border-[var(--dia-border)]',
     outline:
       'border border-[var(--dia-border)] bg-[var(--dia-sub)] text-[var(--dia-fg)] hover:border-[var(--dia-accent)]',
     ghost:
-      'text-[var(--dia-muted)] hover:text-[var(--dia-fg)] hover:bg-orange-500/10',
+      'text-[var(--dia-muted)] hover:text-[var(--dia-fg)] hover:bg-[var(--dia-sub)]',
   }
   const sizes = {
     sm: 'px-3 py-1.5 text-xs',

@@ -5,9 +5,11 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
+import { MotionCard } from '@/components/MotionCard'
 import { get, post, del } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { PlatformConnection } from '@/types'
+import { Award, CheckCircle2, ExternalLink, Link2, ShieldCheck, Zap } from 'lucide-react'
 
 interface SocialConnection {
   id: string
@@ -22,7 +24,7 @@ const PLATFORM_DEFS = [
   {
     key: 'leetcode',
     name: 'LeetCode',
-    badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
+    badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/35',
     placeholder: 'Username (e.g., neetcode)',
     capabilities: 'Problem Import · Catalog Search · Profile Sync · Recent AC Verification',
     profileUrl: (h: string) => `https://leetcode.com/u/${h}/`,
@@ -30,7 +32,7 @@ const PLATFORM_DEFS = [
   {
     key: 'codeforces',
     name: 'Codeforces',
-    badgeClass: 'bg-blue-100 text-blue-900 border-blue-200',
+    badgeClass: 'bg-sky-500/15 text-sky-400 border-sky-500/35',
     placeholder: 'Handle (e.g., tourist)',
     capabilities: 'Official API Import · Live Rating & Rank · Full Submission AC Verification',
     profileUrl: (h: string) => `https://codeforces.com/profile/${h}`,
@@ -38,7 +40,7 @@ const PLATFORM_DEFS = [
   {
     key: 'codechef',
     name: 'CodeChef',
-    badgeClass: 'bg-orange-100 text-orange-900 border-orange-200',
+    badgeClass: 'bg-orange-500/15 text-orange-400 border-orange-500/35',
     placeholder: 'Username',
     capabilities: 'JSON API Import · Rating & Testcases · Solved Problem Sync',
     profileUrl: (h: string) => `https://www.codechef.com/users/${h}`,
@@ -46,7 +48,7 @@ const PLATFORM_DEFS = [
   {
     key: 'gfg',
     name: 'GeeksforGeeks',
-    badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-200',
+    badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35',
     placeholder: 'Username',
     capabilities: 'Practice API Import · Company Tags (Amazon, Google) · Profile Sync',
     profileUrl: (h: string) => `https://www.geeksforgeeks.org/user/${h}/`,
@@ -57,17 +59,17 @@ const SOCIAL_DEFS = [
   {
     key: 'google',
     label: 'Google',
-    btnClass: 'bg-white text-gray-800 hover:bg-gray-50 border-gray-300',
+    btnClass: 'border-[var(--dia-border)] bg-[var(--dia-sub)] text-[var(--dia-fg)] hover:border-[var(--dia-accent)]',
   },
   {
     key: 'github',
     label: 'GitHub',
-    btnClass: 'bg-gray-900 text-white hover:bg-gray-800 border-gray-800',
+    btnClass: 'border-[var(--dia-border)] bg-[var(--dia-elevated)] text-[var(--dia-fg)] hover:border-[var(--dia-accent)]',
   },
   {
     key: 'codeforces',
     label: 'Codeforces',
-    btnClass: 'bg-blue-600 text-white hover:bg-blue-700 border-blue-600',
+    btnClass: 'border-[var(--dia-secondary)]/45 bg-[var(--dia-sub)] text-[var(--dia-secondary)] hover:border-[var(--dia-secondary)]',
   },
 ]
 
@@ -305,20 +307,27 @@ export default function PlatformsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen">
       <Navbar />
-      <div className="max-w-6xl mx-auto px-6 py-8">
+      <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">Connected Accounts</h1>
-            <p className="text-sm text-gray-600 mt-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-accent)] mb-1">
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Multi-Judge Sync &amp; Identity</span>
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight text-[var(--dia-fg)]">
+              Connected Accounts
+            </h1>
+            <p className="text-sm text-[var(--dia-muted)] mt-1">
               Link your social and competitive programming accounts to sync ratings, questions, and solved progress.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
             {user?.id && (
               <Button variant="outline" href={`/portfolio/${user.id}`}>
-                View Public Recruiter Portfolio
+                <Award className="w-3.5 h-3.5" />
+                <span>View Public Recruiter Portfolio</span>
               </Button>
             )}
             <Button variant="primary" href="/problems/new">
@@ -327,15 +336,14 @@ export default function PlatformsPage() {
           </div>
         </div>
 
-        {/* Clean Production Social & 1-Click Account Bar (Zero internal paths or dev info) */}
-        <div
-          data-testid="one-click-connect-hub"
-          className="mb-6 bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3"
-        >
+        {/* Social & 1-Click Account Bar (Zero LinkedIn button) */}
+        <MotionCard data-testid="one-click-connect-hub" className="mb-6 rounded-xl p-5 space-y-3">
           <div className="flex flex-col md:flex-row justify-between md:items-center gap-4">
             <div>
-              <h2 className="text-base font-bold text-gray-900">Social &amp; Single Sign-On</h2>
-              <p className="text-xs text-gray-500 mt-0.5">
+              <h2 className="text-base font-bold text-[var(--dia-fg)]">
+                Social &amp; Single Sign-On
+              </h2>
+              <p className="text-xs text-[var(--dia-muted)] mt-0.5">
                 Connect Google, GitHub, or Codeforces to verify your identity automatically.
               </p>
             </div>
@@ -348,9 +356,9 @@ export default function PlatformsPage() {
                   variant="primary"
                   disabled={syncingExtension}
                   onClick={handleOneClickBrowserSync}
-                  className="bg-indigo-600 hover:bg-indigo-700"
                 >
-                  {syncingExtension ? 'Syncing...' : '⚡ Sync Browser Accounts'}
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{syncingExtension ? 'Syncing...' : 'Sync Browser Accounts'}</span>
                 </Button>
               )}
 
@@ -368,17 +376,18 @@ export default function PlatformsPage() {
                   return (
                     <div
                       key={s.key}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-emerald-50 border border-emerald-300 text-xs font-semibold text-emerald-900"
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-xs font-semibold text-emerald-400"
                     >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>
-                        ✓ {s.label}: <strong>{labelHandle}</strong>
+                        {s.label}: <strong className="text-[var(--dia-fg)]">{labelHandle}</strong>
                       </span>
                       {linkedSocial && (
                         <button
                           type="button"
                           disabled={busyPlatform === `unlink-social-${s.key}`}
                           onClick={() => handleUnlinkSocial(s.key)}
-                          className="text-emerald-700 hover:text-red-600 ml-1 font-bold"
+                          className="text-[var(--dia-muted)] hover:text-rose-400 ml-1 font-bold"
                           title="Disconnect"
                         >
                           &times;
@@ -394,7 +403,7 @@ export default function PlatformsPage() {
                     type="button"
                     disabled={busyPlatform === `oauth-${s.key}`}
                     onClick={() => handleConnectOAuth(s.key)}
-                    className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors disabled:opacity-60 ${s.btnClass}`}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-60 ${s.btnClass}`}
                   >
                     {busyPlatform === `oauth-${s.key}` ? 'Opening...' : `Connect ${s.label}`}
                   </button>
@@ -405,30 +414,31 @@ export default function PlatformsPage() {
 
           {hubBanner && (
             <div
-              className={`p-3 rounded-lg text-xs font-medium leading-relaxed ${
+              className={`p-3 rounded-xl text-xs font-medium leading-relaxed border ${
                 hubBanner.type === 'ok'
-                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-400'
                   : hubBanner.type === 'info'
-                    ? 'bg-slate-100 border border-slate-200 text-slate-700'
-                    : 'bg-red-50 border border-red-200 text-red-700'
+                    ? 'bg-[var(--dia-sub)] border-[var(--dia-border)] text-[var(--dia-fg)]'
+                    : 'bg-rose-500/10 border-rose-500/35 text-rose-400'
               }`}
             >
               {hubBanner.text}
             </div>
           )}
-        </div>
+        </MotionCard>
 
         {/* Public Recruiter Portfolio Banner */}
         {user?.id && (
-          <div className="mb-8 rounded-xl bg-gradient-to-r from-indigo-950 to-blue-900 text-white p-5 flex flex-col sm:flex-row justify-between sm:items-center gap-4 shadow-sm">
+          <MotionCard className="mb-8 rounded-xl p-5 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
             <div>
-              <span className="inline-block px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold uppercase mb-1">
-                Recruiter-Ready Proof
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-[11px] font-mono font-bold uppercase mb-1">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Recruiter-Ready Proof</span>
               </span>
-              <h2 className="text-base font-bold">
+              <h2 className="text-base font-bold text-[var(--dia-fg)]">
                 Share Your Verified Multi-Platform Algorithmic Portfolio
               </h2>
-              <p className="text-xs text-blue-200 mt-0.5">
+              <p className="text-xs text-[var(--dia-muted)] mt-0.5">
                 Recruiters and hiring managers can inspect your live platform ratings, connected profiles, and official Accepted (AC) solves without logging in.
               </p>
             </div>
@@ -444,29 +454,24 @@ export default function PlatformsPage() {
                     setCopiedPortfolio(true)
                     setTimeout(() => setCopiedPortfolio(false), 2000)
                   } catch {
-                    // Ignore clipboard failure
+                    // Ignore
                   }
                 }}
-                className="bg-white/10 border-white/25 text-white hover:bg-white/20"
               >
                 {copiedPortfolio ? '✓ Link Copied' : 'Copy Portfolio Link'}
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                href={`/portfolio/${user.id}`}
-                className="bg-emerald-600 hover:bg-emerald-500"
-              >
-                Open Portfolio &#8599;
+              <Button variant="primary" size="sm" href={`/portfolio/${user.id}`}>
+                <span>Open Portfolio</span>
+                <ExternalLink className="w-3 h-3" />
               </Button>
             </div>
-          </div>
+          </MotionCard>
         )}
 
-        {/* 4 Coding Platform Cards */}
+        {/* 4 Coding Platform Cards (preserving rounded-xl ancestor for Playwright!) */}
         {loading ? (
           <div className="flex justify-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[var(--dia-accent)]" />
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -476,20 +481,20 @@ export default function PlatformsPage() {
               const meta = conn?.profile_metadata || {}
 
               return (
-                <div
+                <MotionCard
                   key={p.key}
-                  className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 flex flex-col justify-between space-y-4"
+                  className="rounded-xl p-6 flex flex-col justify-between space-y-4"
                 >
                   <div>
                     <div className="flex justify-between items-start gap-2 mb-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`px-2.5 py-1 rounded-md text-xs font-bold border ${p.badgeClass}`}
+                          className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold border ${p.badgeClass}`}
                         >
                           {p.name}
                         </span>
                         {conn && (
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/35">
                             {conn.is_verified ? 'Verified ✓' : 'Connected ✓'}
                           </span>
                         )}
@@ -500,14 +505,15 @@ export default function PlatformsPage() {
                           href={p.profileUrl(conn.handle)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-xs text-blue-600 hover:underline font-medium shrink-0"
+                          className="inline-flex items-center gap-1 text-xs font-mono text-[var(--dia-accent)] hover:underline font-medium shrink-0"
                         >
-                          @{conn.handle} &#8599;
+                          <span>@{conn.handle}</span>
+                          <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
                     </div>
 
-                    <p className="text-xs text-gray-500 mb-4">{p.capabilities}</p>
+                    <p className="text-xs text-[var(--dia-muted)] mb-4">{p.capabilities}</p>
 
                     <div className="flex gap-2">
                       <input
@@ -518,7 +524,7 @@ export default function PlatformsPage() {
                           setHandles((prev) => ({ ...prev, [p.key]: e.target.value }))
                         }
                         placeholder={p.placeholder}
-                        className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                        className="flex-1 px-3 py-2 border border-[var(--dia-border)] rounded-lg text-sm outline-none focus:border-[var(--dia-accent)]"
                       />
                       <Button
                         type="button"
@@ -536,7 +542,7 @@ export default function PlatformsPage() {
                           size="sm"
                           disabled={busyPlatform === `${p.key}-unlink`}
                           onClick={() => handleUnlink(p.key)}
-                          className="text-red-600 hover:bg-red-50"
+                          className="text-rose-400 hover:text-rose-300"
                         >
                           Unlink
                         </Button>
@@ -544,24 +550,24 @@ export default function PlatformsPage() {
                     </div>
 
                     {conn && Object.keys(meta).length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                      <div className="mt-3 flex flex-wrap gap-2 text-xs font-mono">
                         {meta.rating != null && (
-                          <span className="px-2.5 py-1 bg-gray-100 text-gray-800 rounded font-medium">
+                          <span className="px-2.5 py-1 bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-fg)] rounded-lg font-medium">
                             Rating: <strong>{meta.rating}</strong>
                           </span>
                         )}
                         {meta.rank && (
-                          <span className="px-2.5 py-1 bg-gray-100 text-gray-800 rounded font-medium capitalize">
+                          <span className="px-2.5 py-1 bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-fg)] rounded-lg font-medium capitalize">
                             Rank: <strong>{meta.rank}</strong>
                           </span>
                         )}
                         {meta.total_solved != null && (
-                          <span className="px-2.5 py-1 bg-gray-100 text-gray-800 rounded font-medium">
+                          <span className="px-2.5 py-1 bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-fg)] rounded-lg font-medium">
                             Total Solved: <strong>{meta.total_solved}</strong>
                           </span>
                         )}
                         {meta.ranking != null && (
-                          <span className="px-2.5 py-1 bg-gray-100 text-gray-800 rounded font-medium">
+                          <span className="px-2.5 py-1 bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-fg)] rounded-lg font-medium">
                             Global Rank: <strong>#{meta.ranking}</strong>
                           </span>
                         )}
@@ -571,16 +577,16 @@ export default function PlatformsPage() {
 
                   {msg && (
                     <div
-                      className={`p-2.5 rounded text-xs font-medium ${
+                      className={`p-2.5 rounded-lg text-xs font-medium border ${
                         msg.type === 'ok'
-                          ? 'bg-green-50 text-green-800 border border-green-200'
-                          : 'bg-red-50 text-red-700 border border-red-200'
+                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/35'
+                          : 'bg-rose-500/10 text-rose-400 border-rose-500/35'
                       }`}
                     >
                       {msg.text}
                     </div>
                   )}
-                </div>
+                </MotionCard>
               )
             })}
           </div>

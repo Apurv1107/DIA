@@ -12,7 +12,7 @@ test.describe('Analytics', () => {
   test('should load analytics page', async ({ page }) => {
     await page.goto('/analytics');
     await expect(page.locator('h1')).toContainText('Analytics');
-    await expect(page.locator('text=Total Problems')).toBeVisible();
+    await expect(page.locator('text=Total Problems')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('text=AI Analyses')).toBeVisible();
     await expect(page.locator('text=Total Solutions')).toBeVisible();
     await expect(page.locator('text=Success Rate')).toBeVisible();

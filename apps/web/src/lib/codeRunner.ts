@@ -1,0 +1,676 @@
+export type EditorLanguage =
+  | 'cpp'
+  | 'python'
+  | 'c'
+  | 'java'
+  | 'javascript'
+  | 'typescript'
+  | 'rust'
+  | 'gdscript'
+  | 'go'
+
+export interface LanguageSpec {
+  id: EditorLanguage
+  label: string
+  monacoId: string
+  ext: string
+  runtimeKind: 'browser-worker' | 'browser-wasm' | 'hybrid-compiled'
+  runtimeBadge: string
+  starter: string
+}
+
+export const SUPPORTED_LANGUAGES: LanguageSpec[] = [
+  {
+    id: 'cpp',
+    label: 'C++ 20',
+    monacoId: 'cpp',
+    ext: 'cpp',
+    runtimeKind: 'hybrid-compiled',
+    runtimeBadge: 'Local OS Kernel (g++) / Compiler',
+    starter: `#include <iostream>
+#include <vector>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    vector<int> nums = {2, 7, 11, 15};
+    int target = 9;
+    cout << "Optimal ready! Array size = " << nums.size() << ", target = " << target << "\\n";
+    return 0;
+}
+`,
+  },
+  {
+    id: 'python',
+    label: 'Python 3',
+    monacoId: 'python',
+    ext: 'py',
+    runtimeKind: 'browser-wasm',
+    runtimeBadge: 'Browser WASM (Pyodide) / Local OS',
+    starter: `import sys
+
+def solve():
+    data = sys.stdin.read().strip()
+    nums = [2, 7, 11, 15]
+    target = 9
+    seen = {}
+    for i, x in enumerate(nums):
+        if target - x in seen:
+            print(f"Answer indices: {[seen[target - x], i]}")
+            return
+        seen[x] = i
+
+if __name__ == "__main__":
+    solve()
+`,
+  },
+  {
+    id: 'c',
+    label: 'C (C17)',
+    monacoId: 'c',
+    ext: 'c',
+    runtimeKind: 'hybrid-compiled',
+    runtimeBadge: 'Local OS Kernel (gcc) / Compiler',
+    starter: `#include <stdio.h>
+
+int main(void) {
+    int arr[] = {3, 1, 5, 2, 4};
+    int n = sizeof(arr) / sizeof(arr[0]);
+    printf("C kernel ready, n = %d\\n", n);
+    return 0;
+}
+`,
+  },
+  {
+    id: 'java',
+    label: 'Java 17',
+    monacoId: 'java',
+    ext: 'java',
+    runtimeKind: 'hybrid-compiled',
+    runtimeBadge: 'Local OS Kernel (javac) / Compiler',
+    starter: `import java.util.*;
+
+public class Main {
+    public static void main(String[] args) {
+        int[] nums = {2, 7, 11, 15};
+        System.out.println("Java Main ready, nums.length = " + nums.length);
+    }
+}
+`,
+  },
+  {
+    id: 'javascript',
+    label: 'JavaScript',
+    monacoId: 'javascript',
+    ext: 'js',
+    runtimeKind: 'browser-worker',
+    runtimeBadge: 'Browser CPU Web Worker',
+    starter: `function twoSum(nums, target) {
+  const seen = new Map();
+  for (let i = 0; i < nums.length; i++) {
+    const need = target - nums[i];
+    if (seen.has(need)) return [seen.get(need), i];
+    seen.set(nums[i], i);
+  }
+  return [];
+}
+
+console.log("Indices:", JSON.stringify(twoSum([2, 7, 11, 15], 9)));
+`,
+  },
+  {
+    id: 'typescript',
+    label: 'TypeScript',
+    monacoId: 'typescript',
+    ext: 'ts',
+    runtimeKind: 'browser-worker',
+    runtimeBadge: 'Browser CPU Web Worker',
+    starter: `function maxSubArray(nums: number[]): number {
+  let best: number = nums[0];
+  let cur: number = 0;
+  for (const x of nums) {
+    cur = Math.max(x, cur + x);
+    best = Math.max(best, cur);
+  }
+  return best;
+}
+
+console.log("Kadane max:", maxSubArray([-2, 1, -3, 4, -1, 2, 1, -5, 4]));
+`,
+  },
+  {
+    id: 'rust',
+    label: 'Rust',
+    monacoId: 'rust',
+    ext: 'rs',
+    runtimeKind: 'hybrid-compiled',
+    runtimeBadge: 'Local OS Kernel (rustc) / Compiler',
+    starter: `fn main() {
+    let nums = vec![2, 7, 11, 15];
+    let sum: i32 = nums.iter().sum();
+    println!("Rust vector sum = {}", sum);
+}
+`,
+  },
+  {
+    id: 'gdscript',
+    label: 'GDScript',
+    monacoId: 'gdscript',
+    ext: 'gd',
+    runtimeKind: 'browser-worker',
+    runtimeBadge: 'Browser CPU GDScript Worker / Godot',
+    starter: `func solve(nums):
+\tvar best = nums[0]
+\tvar cur = 0
+\tfor x in nums:
+\t\tcur = max(x, cur + x)
+\t\tbest = max(best, cur)
+\treturn best
+
+func _ready():
+\tvar arr = [-2, 1, -3, 4, -1, 2, 1, -5, 4]
+\tprint("GDScript Kadane best: ", solve(arr))
+`,
+  },
+  {
+    id: 'go',
+    label: 'Go',
+    monacoId: 'go',
+    ext: 'go',
+    runtimeKind: 'hybrid-compiled',
+    runtimeBadge: 'Local OS Kernel (go) / Compiler',
+    starter: `package main
+
+import "fmt"
+
+func main() {
+    nums := []int{2, 7, 11, 15}
+    fmt.Println("Go ready, len =", len(nums))
+}
+`,
+  },
+]
+
+export interface CodeRunResult {
+  status: 'success' | 'runtime_error' | 'compilation_error' | 'timeout' | 'unavailable'
+  stdout: string
+  stderr: string
+  runtimeMs: number
+  engine: string
+}
+
+/**
+ * Strip basic TypeScript type annotations cleanly for in-browser Worker execution.
+ */
+function transpileSimpleTypeScript(tsCode: string): string {
+  return tsCode
+    .replace(/:\s*(?:number|string|boolean|any|void|unknown|never|object)(?:\[\])?(?=[,\)=;])/g, '')
+    .replace(/:\s*(?:Array|Map|Set)<[^>]+>(?=[,\)=;])/g, '')
+    .replace(/\binterface\s+\w+\s*\{[^}]*\}/g, '')
+    .replace(/\btype\s+\w+\s*=\s*[^;\n]+;?/g, '')
+    .replace(/\s+as\s+[A-Za-z0-9_<>\[\]| ]+/g, '')
+}
+
+/**
+ * Transpile core DSA GDScript subset (func, var, const, for..in range, if/elif/else, print) to JS
+ * so learners can run GDScript algorithms natively in their browser CPU Web Worker.
+ */
+function transpileGdscriptToJs(src: string): string {
+  const lines = src.replace(/\r\n/g, '\n').split('\n')
+  const out: string[] = [
+    'const len = (x) => (Array.isArray(x) || typeof x === "string" ? x.length : Object.keys(x || {}).length);',
+    'const str = (x) => String(x);',
+    'const int = (x) => parseInt(x, 10);',
+    'const float = (x) => parseFloat(x);',
+    'const abs = Math.abs; const min = Math.min; const max = Math.max;',
+    'const range = (a, b, s = 1) => { const r = []; const start = b === undefined ? 0 : a; const end = b === undefined ? a : b; for (let i = start; s > 0 ? i < end : i > end; i += s) r.push(i); return r; };',
+    'if (!Array.prototype.append) Array.prototype.append = function(v) { this.push(v); };',
+    'if (!Array.prototype.size) Array.prototype.size = function() { return this.length; };',
+    'const print = (...args) => console.log(args.map((a) => (typeof a === "object" && a !== null ? JSON.stringify(a) : String(a))).join(""));',
+  ]
+
+  const indentStack = [0]
+
+  const getIndent = (line: string) => {
+    let n = 0
+    for (const ch of line) {
+      if (ch === ' ') n += 1
+      else if (ch === '\t') n += 4
+      else break
+    }
+    return n
+  }
+
+  for (const raw of lines) {
+    const cleanComment = raw.replace(/#.*$/, '')
+    const trimmed = cleanComment.trim()
+    if (!trimmed) continue
+    if (trimmed.startsWith('extends ') || trimmed.startsWith('class_name ')) continue
+
+    const indent = getIndent(cleanComment)
+    while (indentStack.length > 1 && indent < indentStack[indentStack.length - 1]) {
+      indentStack.pop()
+      out.push('}')
+    }
+
+    // Rewrite expressions cleanly
+    let expr = trimmed
+      .replace(/\band\b/g, '&&')
+      .replace(/\bor\b/g, '||')
+      .replace(/\bnot\s+/g, '!')
+      .replace(/\bTrue\b|\btrue\b/g, 'true')
+      .replace(/\bFalse\b|\bfalse\b/g, 'false')
+      .replace(/\bnull\b/g, 'null')
+
+    // Strip GDScript static parameter/return hints inside expressions
+    expr = expr.replace(/:\s*(?:int|float|bool|String|Array|Dictionary|Variant)\b/g, '')
+
+    const fnMatch = expr.match(/^func\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:->\s*[A-Za-z_]\w*)?\s*:$/)
+    if (fnMatch) {
+      const fnName = fnMatch[1]
+      const params = fnMatch[2]
+      out.push(`function ${fnName}(${params}) {`)
+      indentStack.push(indent + 1)
+      continue
+    }
+
+    const forMatch = expr.match(/^for\s+([A-Za-z_]\w*)\s+in\s+(.+):$/)
+    if (forMatch) {
+      out.push(`for (const ${forMatch[1]} of ${forMatch[2]}) {`)
+      indentStack.push(indent + 1)
+      continue
+    }
+
+    const whileMatch = expr.match(/^while\s+(.+):$/)
+    if (whileMatch) {
+      out.push(`while (${whileMatch[1]}) {`)
+      indentStack.push(indent + 1)
+      continue
+    }
+
+    const ifMatch = expr.match(/^if\s+(.+):$/)
+    if (ifMatch) {
+      out.push(`if (${ifMatch[1]}) {`)
+      indentStack.push(indent + 1)
+      continue
+    }
+
+    const elifMatch = expr.match(/^elif\s+(.+):$/)
+    if (elifMatch) {
+      if (indentStack.length > 1 && indent <= indentStack[indentStack.length - 1]) {
+        indentStack.pop()
+        out.push('}')
+      }
+      out.push(`else if (${elifMatch[1]}) {`)
+      indentStack.push(indent + 1)
+      continue
+    }
+
+    if (expr === 'else:') {
+      if (indentStack.length > 1 && indent <= indentStack[indentStack.length - 1]) {
+        indentStack.pop()
+        out.push('}')
+      }
+      out.push('else {')
+      indentStack.push(indent + 1)
+      continue
+    }
+
+    if (expr.startsWith('var ')) {
+      expr = 'let ' + expr.slice(4)
+    } else if (expr.startsWith('const ')) {
+      expr = 'const ' + expr.slice(6)
+    }
+
+    if (expr === 'pass') continue
+    out.push(expr + ';')
+  }
+
+  while (indentStack.length > 1) {
+    indentStack.pop()
+    out.push('}')
+  }
+
+  out.push('if (typeof _ready === "function") { _ready(); }')
+  return out.join('\n')
+}
+
+async function runInBrowserWorker(
+  jsCode: string,
+  stdin: string,
+  engineLabel: string,
+  timeoutMs = 5000
+): Promise<CodeRunResult> {
+  const start = performance.now()
+  const workerSource = `
+    self.onmessage = function(ev) {
+      const { code, input } = ev.data;
+      const out = [];
+      const err = [];
+      const stdinLines = String(input || '').split(/\\r?\\n/);
+      let linePtr = 0;
+      const readLine = () => (linePtr < stdinLines.length ? stdinLines[linePtr++] : '');
+      const readStdin = () => String(input || '');
+      const fmt = (args) => args.map(a => typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a)).join(' ');
+      const fakeConsole = {
+        log: (...a) => out.push(fmt(a)),
+        info: (...a) => out.push(fmt(a)),
+        warn: (...a) => err.push(fmt(a)),
+        error: (...a) => err.push(fmt(a)),
+      };
+      try {
+        const fn = new Function('console', 'readLine', 'readStdin', 'stdin', code);
+        fn(fakeConsole, readLine, readStdin, String(input || ''));
+        self.postMessage({ status: 'success', stdout: out.join('\\n'), stderr: err.join('\\n') });
+      } catch (e) {
+        self.postMessage({ status: 'runtime_error', stdout: out.join('\\n'), stderr: String(e && e.stack ? e.stack : e) });
+      }
+    };
+  `
+  const blob = new Blob([workerSource], { type: 'application/javascript' })
+  const url = URL.createObjectURL(blob)
+
+  return new Promise<CodeRunResult>((resolve) => {
+    const worker = new Worker(url)
+    const timer = setTimeout(() => {
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({
+        status: 'timeout',
+        stdout: '',
+        stderr: `Execution exceeded ${timeoutMs / 1000}s limit in your browser CPU worker.`,
+        runtimeMs: Math.round(performance.now() - start),
+        engine: engineLabel,
+      })
+    }, timeoutMs)
+
+    worker.onmessage = (ev) => {
+      clearTimeout(timer)
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({
+        status: ev.data.status || 'success',
+        stdout: ev.data.stdout || '',
+        stderr: ev.data.stderr || '',
+        runtimeMs: Math.round(performance.now() - start),
+        engine: engineLabel,
+      })
+    }
+
+    worker.onerror = (ev) => {
+      clearTimeout(timer)
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({
+        status: 'runtime_error',
+        stdout: '',
+        stderr: ev.message || 'Worker execution failed',
+        runtimeMs: Math.round(performance.now() - start),
+        engine: engineLabel,
+      })
+    }
+
+    worker.postMessage({ code: jsCode, input: stdin })
+  })
+}
+
+async function runPythonPyodideWorker(
+  pythonCode: string,
+  stdin: string,
+  timeoutMs = 20000
+): Promise<CodeRunResult> {
+  const start = performance.now()
+  const workerSource = `
+    let pyodideReady = null;
+    async function ensurePyodide() {
+      if (!pyodideReady) {
+        importScripts('https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js');
+        pyodideReady = loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.2/full/' });
+      }
+      return pyodideReady;
+    }
+    self.onmessage = async (ev) => {
+      const { code, input } = ev.data;
+      try {
+        const pyodide = await ensurePyodide();
+        pyodide.globals.set('__dia_stdin', String(input || ''));
+        pyodide.globals.set('__dia_code', String(code || ''));
+        const wrapped = \`
+import io, sys, traceback
+_out, _err = io.StringIO(), io.StringIO()
+sys.stdin = io.StringIO(__dia_stdin)
+sys.stdout = _out
+sys.stderr = _err
+_status = "success"
+try:
+    exec(compile(__dia_code, "<solution.py>", "exec"), {"__name__": "__main__"})
+except Exception:
+    _status = "runtime_error"
+    traceback.print_exc()
+(_status, _out.getvalue(), _err.getvalue())
+\`;
+        const res = await pyodide.runPythonAsync(wrapped);
+        const arr = res.toJs();
+        self.postMessage({ status: arr[0], stdout: arr[1], stderr: arr[2] });
+      } catch (e) {
+        self.postMessage({ status: 'unavailable', stdout: '', stderr: 'Browser Pyodide runtime error: ' + String(e) });
+      }
+    };
+  `
+  const blob = new Blob([workerSource], { type: 'application/javascript' })
+  const url = URL.createObjectURL(blob)
+
+  return new Promise<CodeRunResult>((resolve) => {
+    const worker = new Worker(url)
+    const timer = setTimeout(() => {
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({
+        status: 'timeout',
+        stdout: '',
+        stderr: 'Python WASM runtime exceeded timeout.',
+        runtimeMs: Math.round(performance.now() - start),
+        engine: 'Browser WASM (Pyodide)',
+      })
+    }, timeoutMs)
+
+    worker.onmessage = (ev) => {
+      clearTimeout(timer)
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({
+        status: ev.data.status || 'success',
+        stdout: ev.data.stdout || '',
+        stderr: ev.data.stderr || '',
+        runtimeMs: Math.round(performance.now() - start),
+        engine: 'Browser WASM (Pyodide)',
+      })
+    }
+
+    worker.onerror = (ev) => {
+      clearTimeout(timer)
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({
+        status: 'unavailable',
+        stdout: '',
+        stderr: ev.message || 'Pyodide worker failed to initialize.',
+        runtimeMs: Math.round(performance.now() - start),
+        engine: 'Browser WASM (Pyodide)',
+      })
+    }
+
+    worker.postMessage({ code: pythonCode, input: stdin })
+  })
+}
+
+const WANDBOX_COMPILER_MAP: Record<string, string> = {
+  cpp: 'gcc-head',
+  c: 'gcc-head-c',
+  rust: 'rust-head',
+  java: 'openjdk-head',
+  go: 'go-head',
+  python: 'cpython-head',
+}
+
+async function runViaWandboxFallback(
+  language: EditorLanguage,
+  sourceCode: string,
+  stdin: string
+): Promise<CodeRunResult> {
+  const start = performance.now()
+  const compiler = WANDBOX_COMPILER_MAP[language]
+  if (!compiler) {
+    return {
+      status: 'unavailable',
+      stdout: '',
+      stderr: `Connect the DIA Local OS Kernel Runner (python apps/runner/dia_local_runner.py) to run ${language} locally.`,
+      runtimeMs: 0,
+      engine: 'Local Runner Required',
+    }
+  }
+
+  try {
+    const res = await fetch('https://wandbox.org/api/compile.json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: sourceCode,
+        compiler,
+        stdin,
+      }),
+    })
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`)
+    }
+    const data = await res.json()
+    const stdout = data.program_output || ''
+    const compErr = data.compiler_error || ''
+    const progErr = data.program_error || ''
+    const exitCode = Number(data.status ?? 0)
+    return {
+      status: compErr && exitCode !== 0 ? 'compilation_error' : exitCode === 0 ? 'success' : 'runtime_error',
+      stdout,
+      stderr: [compErr, progErr].filter(Boolean).join('\n'),
+      runtimeMs: Math.round(performance.now() - start),
+      engine: 'Cloud Compiler Fallback (Wandbox)',
+    }
+  } catch (err: any) {
+    return {
+      status: 'unavailable',
+      stdout: '',
+      stderr:
+        `Compiled runtime unreachable (${err?.message || 'network blocked'}). Start the Local OS Kernel Runner with:\n` +
+        `python apps/runner/dia_local_runner.py`,
+      runtimeMs: Math.round(performance.now() - start),
+      engine: 'Local OS Kernel Companion',
+    }
+  }
+}
+
+export async function runCodeLocally({
+  language,
+  sourceCode,
+  stdin,
+  localRunnerToken,
+  allowCloudFallback = true,
+}: {
+  language: EditorLanguage
+  sourceCode: string
+  stdin: string
+  localRunnerToken?: string
+  allowCloudFallback?: boolean
+}): Promise<CodeRunResult> {
+  // Tier 2 (Highest priority when paired): Execute on User's Own Local OS Kernel Companion
+  if (localRunnerToken && localRunnerToken.trim()) {
+    try {
+      const res = await fetch('http://127.0.0.1:47821/run', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-DIA-Runner-Token': localRunnerToken.trim(),
+        },
+        body: JSON.stringify({
+          language,
+          source_code: sourceCode,
+          stdin,
+        }),
+      })
+      if (res.ok) {
+        const data = await res.json()
+        if (data.status !== 'unavailable') {
+          return {
+            status: data.status || 'success',
+            stdout: data.stdout || '',
+            stderr: data.stderr || '',
+            runtimeMs: Number(data.runtime_ms || 0),
+            engine: 'Local OS Kernel (127.0.0.1)',
+          }
+        }
+      }
+    } catch {
+      // Local OS runner not active — continue to Tier 1 Browser CPU / WASM!
+    }
+  }
+
+  // Tier 1: Native In-Browser User CPU Execution
+  if (language === 'javascript') {
+    return runInBrowserWorker(sourceCode, stdin, 'Browser CPU (JS Web Worker)')
+  }
+  if (language === 'typescript') {
+    const compiled = transpileSimpleTypeScript(sourceCode)
+    return runInBrowserWorker(compiled, stdin, 'Browser CPU (TS Web Worker)')
+  }
+  if (language === 'gdscript') {
+    const compiled = transpileGdscriptToJs(sourceCode)
+    return runInBrowserWorker(compiled, stdin, 'Browser CPU (GDScript Worker)')
+  }
+  if (language === 'python') {
+    const pyRes = await runPythonPyodideWorker(sourceCode, stdin)
+    if (pyRes.status !== 'unavailable') {
+      return pyRes
+    }
+    if (allowCloudFallback) {
+      return runViaWandboxFallback('python', sourceCode, stdin)
+    }
+    return pyRes
+  }
+
+  // Tier 3: Compiled Languages (C++, C, Rust, Java, Go)
+  if (allowCloudFallback) {
+    return runViaWandboxFallback(language, sourceCode, stdin)
+  }
+
+  return {
+    status: 'unavailable',
+    stdout: '',
+    stderr: `Connect DIA Local OS Kernel Runner (python apps/runner/dia_local_runner.py) to compile ${language} on your own OS kernel.`,
+    runtimeMs: 0,
+    engine: 'Local OS Kernel Companion',
+  }
+}
+
+export function buildJudgeSubmitUrl(platform?: string | null, problemUrl?: string | null): string {
+  const plat = (platform || '').toLowerCase()
+  const url = (problemUrl || '').trim()
+
+  if (plat === 'codeforces' && url) {
+    const mContest = url.match(/\/(?:contest|gym)\/(\d+)\/problem\/([A-Za-z0-9]+)/i)
+    if (mContest) {
+      return `https://codeforces.com/contest/${mContest[1]}/submit?submittedProblemIndex=${mContest[2].toUpperCase()}`
+    }
+    const mSet = url.match(/\/problemset\/problem\/(\d+)\/([A-Za-z0-9]+)/i)
+    if (mSet) {
+      return `https://codeforces.com/problemset/submit?submittedProblemCode=${mSet[1]}${mSet[2].toUpperCase()}`
+    }
+  }
+  if (plat === 'codechef' && url) {
+    const mCc = url.match(/\/problems\/([A-Za-z0-9_]+)/i)
+    if (mCc) {
+      return `https://www.codechef.com/submit/${mCc[1].toUpperCase()}`
+    }
+  }
+  return url || '#'
+}

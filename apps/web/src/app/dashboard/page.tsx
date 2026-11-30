@@ -9,6 +9,7 @@ import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { Problem, LearningRecord } from '@/types'
+import { Award, CheckCircle2, Compass, LayoutDashboard, PlusCircle } from 'lucide-react'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -56,22 +57,26 @@ export default function Dashboard() {
       <div className="max-w-7xl mx-auto px-6 py-8">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-8">
           <div>
-            <div className="text-xs font-mono font-bold text-[var(--dia-accent)] uppercase">
-              DSA Command Center
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--dia-accent)] uppercase mb-1">
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>DSA Command Center</span>
             </div>
             <h1 className="text-3xl font-extrabold">Dashboard</h1>
           </div>
           <div className="flex flex-wrap gap-2">
             {user?.id && (
               <Button variant="outline" href={`/portfolio/${user.id}`}>
-                Public Recruiter Portfolio
+                <Award className="w-3.5 h-3.5" />
+                <span>Public Recruiter Portfolio</span>
               </Button>
             )}
             <Button variant="outline" href="/problems">
-              View Problems
+              <Compass className="w-3.5 h-3.5" />
+              <span>View Problems</span>
             </Button>
             <Button variant="primary" href="/problems/new">
-              Import Problem
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Import Problem</span>
             </Button>
           </div>
         </div>
@@ -162,8 +167,9 @@ export default function Dashboard() {
                       <span className="font-mono font-semibold capitalize">
                         {l.status.replace(/_/g, ' ')}
                       </span>
-                      <span className="font-mono text-[var(--dia-muted)]">
-                        {l.external_verified ? '✓ Official AC · ' : ''}
+                      <span className="inline-flex items-center gap-1 font-mono text-[var(--dia-muted)]">
+                        {l.external_verified && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--dia-secondary)]" />}
+                        {l.external_verified ? 'Official AC · ' : ''}
                         {l.hint_count} hints
                       </span>
                     </li>

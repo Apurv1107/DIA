@@ -111,6 +111,29 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message?.action === "prepareJudgeSubmit" && message.payload) {
+    (async () => {
+      try {
+        const { targetUrl, platform, language, sourceCode, autoSubmit } = message.payload;
+        await chrome.storage.local.set({
+          dia_pending_submit: {
+            targetUrl,
+            platform,
+            language,
+            sourceCode,
+            autoSubmit: Boolean(autoSubmit),
+            createdAt: Date.now(),
+          },
+        });
+        await chrome.tabs.create({ url: targetUrl, active: true });
+        sendResponse({ ok: true });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
   if (message?.action === "detectAndSyncAll") {
     (async () => {
       try {

@@ -12,10 +12,21 @@ import {
   AudioExplainer,
 } from '@/components/AlgorithmVisualizer'
 import { AudioCoachPanel } from '@/components/AudioCoachPanel'
+import { BlurredSolutionExplorer } from '@/components/BlurredSolutionExplorer'
+import { CodeEditorWorkspace } from '@/components/CodeEditorWorkspace'
+import { EditorLanguage } from '@/lib/codeRunner'
 import { get, post } from '@/lib/api'
 import { Problem, ProblemAnalysis, Solution, LearningRecord } from '@/types'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
+import {
+  BookOpen,
+  CheckCircle2,
+  Code2,
+  ExternalLink,
+  Lightbulb,
+  Sparkles,
+} from 'lucide-react'
 
 function getDifficultyBadgeClass(difficulty?: string | null) {
   switch ((difficulty || 'medium').toLowerCase()) {
@@ -39,7 +50,12 @@ export default function ProblemDetailPage() {
   const [loading, setLoading] = useState(true)
   const [pageError, setPageError] = useState('')
 
-  // Lifted Simulator + Voice Coach synchronized state (decoupled panels, synced steps!)
+  // Problem Mode Toggle: Practice Mode shows interactive Code Editor right on the problem screen!
+  const [workspaceMode, setWorkspaceMode] = useState<'practice' | 'study'>('practice')
+  const [editorInjectCode, setEditorInjectCode] = useState<string | null>(null)
+  const [editorInjectLang, setEditorInjectLang] = useState<EditorLanguage | null>(null)
+
+  // Lifted Simulator + Voice Coach synchronized state (decoupled panels, synced steps)
   const [visualTrace, setVisualTrace] = useState<VisualTrace | null>(null)
   const [audioExplainer, setAudioExplainer] = useState<AudioExplainer | null>(null)
   const [simStepIdx, setSimStepIdx] = useState<number>(0)
@@ -47,15 +63,11 @@ export default function ProblemDetailPage() {
 
   // Resizable Split-Pane Workspace state (percentage width of left main pane on lg+ screens)
   const splitContainerRef = useRef<HTMLDivElement | null>(null)
-  const [leftPanePct, setLeftPanePct] = useState<number>(62)
+  const [leftPanePct, setLeftPanePct] = useState<number>(58)
   const [isDraggingSplit, setIsDraggingSplit] = useState<boolean>(false)
 
-  // Progressive Hint Ladder & Solution Comparator state
+  // Progressive Hint Ladder state
   const [unlockedHints, setUnlockedHints] = useState<number>(0)
-  const [showSolutions, setShowSolutions] = useState<boolean>(false)
-  const [selectedApproach, setSelectedApproach] = useState<string>('brute_force')
-  const [selectedLang, setSelectedLang] = useState<'python' | 'cpp' | 'rust'>('python')
-  const [copied, setCopied] = useState(false)
 
   // Learning Progress & Spaced-Repetition state
   const [recordStatus, setRecordStatus] = useState<string>('not_attempted')
@@ -94,15 +106,7 @@ export default function ProblemDetailPage() {
           setAudioExplainer(rawTop.audio_explainer as AudioExplainer)
         }
 
-        const loadedSolutions = sRes || []
-        setSolutions(loadedSolutions)
-
-        // Start learners at Brute Force when available so they walk Brute -> Optimized -> Optimal!
-        const types = Array.from(new Set(loadedSolutions.map((s) => s.approach_type)))
-        if (types.includes('brute_force')) setSelectedApproach('brute_force')
-        else if (types.includes('optimized')) setSelectedApproach('optimized')
-        else if (types.includes('optimal')) setSelectedApproach('optimal')
-        else if (types.length > 0) setSelectedApproach(types[0])
+        setSolutions(sRes || [])
 
         if (lrRes) {
           setRecordStatus(lrRes.status || 'not_attempted')
@@ -134,7 +138,7 @@ export default function ProblemDetailPage() {
       const rect = container.getBoundingClientRect()
       if (rect.width <= 0) return
       const pct = ((ev.clientX - rect.left) / rect.width) * 100
-      setLeftPanePct(Math.min(76, Math.max(44, Number(pct.toFixed(1)))))
+      setLeftPanePct(Math.min(76, Math.max(42, Number(pct.toFixed(1)))))
     }
 
     const onUp = () => {
@@ -158,31 +162,12 @@ export default function ProblemDetailPage() {
     })
   }
 
-  async function handleCopyCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Clipboard blocked
-    }
-  }
-
   async function handleSubmitOnOriginPlatform() {
-    if (activeSolution?.source_code) {
-      try {
-        await navigator.clipboard.writeText(activeSolution.source_code)
-      } catch {
-        // Ignore clipboard failure
-      }
-    }
     if (problem?.problem_url) {
       window.open(problem.problem_url, '_blank', 'noopener,noreferrer')
       setVerifyMessage({
         type: 'ok',
-        text: activeSolution?.source_code
-          ? 'Solution copied to clipboard & platform opened! Paste, submit, then click "Verify Official AC".'
-          : 'Platform opened! Submit your solution there, then click "Verify Official AC".',
+        text: 'Platform opened! Submit your solution there, then click "Verify Official AC".',
       })
     }
   }
@@ -247,7 +232,7 @@ export default function ProblemDetailPage() {
       <div className="min-h-screen">
         <Navbar />
         <div className="flex justify-center py-24">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500" />
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[var(--dia-accent)]" />
         </div>
       </div>
     )
@@ -279,7 +264,6 @@ export default function ProblemDetailPage() {
   const explanationInfo = (rawPayload.explanation || {}) as Record<string, any>
   const recInfo = (rawPayload.recommendations || {}) as Record<string, any>
 
-  // Consider AI intelligence analysis present only when pattern/approaches/solutions exist (not just standalone visual_trace/audio_explainer)
   const hasFullAiAnalysis = Boolean(
     latestAnalysis &&
       (probAnalysis.objective ||
@@ -289,8 +273,7 @@ export default function ProblemDetailPage() {
         solutions.length > 0)
   )
 
-  const primaryPattern =
-    patternInfo.primary_pattern || rawPayload.primary_pattern || null
+  const primaryPattern = patternInfo.primary_pattern || rawPayload.primary_pattern || null
   const observations: string[] = Array.isArray(probAnalysis.observations)
     ? probAnalysis.observations
     : []
@@ -303,31 +286,10 @@ export default function ProblemDetailPage() {
     approachesMeta[approachesMeta.length - 1] ||
     null
 
-  const approachOrder = ['brute_force', 'optimized', 'optimal']
-  const availableApproaches = Array.from(
-    new Set(solutions.map((s) => s.approach_type))
-  ).sort((a, b) => {
-    const ia = approachOrder.indexOf(a)
-    const ib = approachOrder.indexOf(b)
-    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
-  })
-
-  const activeSolution =
-    solutions.find(
-      (s) => s.approach_type === selectedApproach && s.language === selectedLang
-    ) ||
-    solutions.find((s) => s.approach_type === selectedApproach) ||
-    solutions[0]
-
-  const activeApproachMeta = approachesMeta.find(
-    (a) => a.approach_type === activeSolution?.approach_type
-  )
-
   return (
     <div className={`min-h-screen ${isDraggingSplit ? 'select-none cursor-col-resize' : ''}`}>
       <Navbar />
 
-      {/* Screen-Resolution Adaptive Workspace Container (scales smoothly up to 1800px!) */}
       <div className="w-full max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-6">
         {/* Top Harmonized Problem Header */}
         <div className="flex flex-col xl:flex-row justify-between xl:items-start gap-4 mb-6">
@@ -351,8 +313,9 @@ export default function ProblemDetailPage() {
                 </span>
               )}
               {externalVerified && (
-                <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 text-xs font-mono font-bold">
-                  ✓ Verified AC{externalMeta?.handle ? ` (@${externalMeta.handle})` : ''}
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 text-xs font-mono font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Verified AC{externalMeta?.handle ? ` (@${externalMeta.handle})` : ''}</span>
                 </span>
               )}
             </div>
@@ -372,21 +335,50 @@ export default function ProblemDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Desktop Split Ratio Quick Presets */}
-            <div className="hidden lg:inline-flex items-center rounded-lg border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] p-1 text-[11px] font-mono mr-1">
+            {/* Practice vs Study Mode Switcher */}
+            <div className="inline-flex items-center rounded-lg border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] p-1 text-xs font-mono">
+              <button
+                type="button"
+                data-testid="mode-practice-btn"
+                onClick={() => setWorkspaceMode('practice')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                  workspaceMode === 'practice'
+                    ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
+                    : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
+                }`}
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>Practice Mode</span>
+              </button>
+              <button
+                type="button"
+                data-testid="mode-study-btn"
+                onClick={() => setWorkspaceMode('study')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                  workspaceMode === 'study'
+                    ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
+                    : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Study Mode</span>
+              </button>
+            </div>
+
+            {/* Desktop Split Ratio Presets */}
+            <div className="hidden lg:inline-flex items-center rounded-lg border border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] p-1 text-[11px] font-mono">
               {[
                 { label: '50/50', pct: 50 },
-                { label: '62/38', pct: 62 },
-                { label: '72/28', pct: 72 },
+                { label: '58/42', pct: 58 },
+                { label: '70/30', pct: 70 },
               ].map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
-                  title="Adjust workspace split ratio (or drag the center divider)"
                   onClick={() => setLeftPanePct(preset.pct)}
                   className={`px-2 py-0.5 rounded transition-colors ${
                     Math.abs(leftPanePct - preset.pct) < 5
-                      ? 'bg-orange-600 text-white font-semibold'
+                      ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] font-semibold'
                       : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                   }`}
                 >
@@ -402,7 +394,8 @@ export default function ProblemDetailPage() {
                 size="sm"
                 onClick={handleSubmitOnOriginPlatform}
               >
-                Submit on {problem.platform || 'Platform'} &#8599;
+                <span>Submit on {problem.platform || 'Platform'}</span>
+                <ExternalLink className="w-3 h-3" />
               </Button>
             )}
             <Button variant="outline" size="sm" href="/problems">
@@ -419,7 +412,8 @@ export default function ProblemDetailPage() {
                 )
               }
             >
-              {hasFullAiAnalysis ? 'Re-Analyze with AI' : 'Analyze with AI'}
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{hasFullAiAnalysis ? 'Re-Analyze with AI' : 'Analyze with AI'}</span>
             </Button>
           </div>
         </div>
@@ -430,23 +424,18 @@ export default function ProblemDetailPage() {
           </div>
         )}
 
-        {/* Resizable Split-Pane Workspace: Stacks cleanly on mobile/tablet, draggable split on lg+ */}
+        {/* Resizable Split-Pane Workspace */}
         <div
           ref={splitContainerRef}
           style={{ '--left-pane': `${leftPanePct}%` } as React.CSSProperties}
           className="flex flex-col lg:flex-row lg:items-start gap-6 lg:gap-0"
         >
-          {/* LEFT MAIN ARENA PANE */}
+          {/* LEFT PANE: Problem Statement, Simulator, Blurred 3-Stage Solutions */}
           <div className="w-full lg:w-[var(--left-pane)] min-w-0 space-y-6">
-            {/* Problem Statement Node Card */}
             <MotionCard className="p-6 rounded-2xl">
               <div className="flex items-center justify-between gap-2 mb-3">
-                <h2 className="text-base font-bold text-[var(--dia-fg)]">
-                  Problem Statement
-                </h2>
-                <span className="text-[11px] font-mono text-[var(--dia-muted)]">
-                  SPECIFICATION
-                </span>
+                <h2 className="text-base font-bold text-[var(--dia-fg)]">Problem Statement</h2>
+                <span className="text-[11px] font-mono text-[var(--dia-muted)]">SPECIFICATION</span>
               </div>
               <div className="text-sm text-[var(--dia-fg)]/90 whitespace-pre-wrap leading-relaxed font-sans">
                 {problem.description}
@@ -465,7 +454,7 @@ export default function ProblemDetailPage() {
               )}
             </MotionCard>
 
-            {/* Standalone Interactive Algorithm Visual Simulator (Decoupled from Voice Coach!) */}
+            {/* Interactive Visual Simulator (Decoupled from Voice Coach) */}
             <AlgorithmVisualizer
               problemId={problemId}
               trace={visualTrace}
@@ -480,30 +469,33 @@ export default function ProblemDetailPage() {
 
             {!hasFullAiAnalysis ? (
               <MotionCard className="p-8 text-center rounded-2xl">
-                <span className="inline-block px-2.5 py-0.5 rounded-md bg-orange-500/15 border border-[var(--dia-border)] text-[var(--dia-accent)] font-mono text-[11px] font-semibold uppercase mb-2">
-                  6-Agent Reasoning Pipeline
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[var(--dia-sub)] border border-[var(--dia-border)] text-[var(--dia-accent)] font-mono text-[11px] font-semibold uppercase mb-2">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>6-Agent Reasoning Pipeline</span>
                 </span>
                 <h3 className="text-lg font-bold text-[var(--dia-fg)] mb-2">
                   Ready for AI Intelligence Analysis
                 </h3>
                 <p className="text-sm text-[var(--dia-muted)] mb-5 max-w-xl mx-auto leading-relaxed">
-                  Run DIA&apos;s multi-agent pipeline to unlock progressive Socratic hints, pattern classification, Brute-Force &rarr; Better &rarr; Optimal code in Python, C++, &amp; Rust, Big-O proofs, and a step-by-step dry run.
+                  Run DIA&apos;s multi-agent pipeline to unlock progressive Socratic hints, pattern classification, all 3 Brute-Force &rarr; Better &rarr; Optimal solutions (blur-protected until you peek!), and a step-by-step dry run.
                 </p>
                 <Button
                   variant="primary"
                   onClick={() => router.push(`/problems/${problemId}/analyze`)}
                 >
-                  Run Full AI Analysis
+                  <Sparkles className="w-4 h-4" />
+                  <span>Run Full AI Analysis</span>
                 </Button>
               </MotionCard>
             ) : (
               <>
-                {/* Progressive Socratic Hint Ladder (Harmonized Dark/Vellum Surface) */}
+                {/* Progressive Socratic Hint Ladder */}
                 <MotionCard className="p-6 rounded-2xl">
                   <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
                     <div>
-                      <div className="text-[11px] font-mono font-semibold uppercase text-amber-400 mb-0.5">
-                        Active Recall Ladder
+                      <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase text-amber-400 mb-0.5">
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        <span>Active Recall Ladder</span>
                       </div>
                       <h2 className="text-base font-bold text-[var(--dia-fg)]">
                         Progressive Socratic Hints
@@ -519,7 +511,8 @@ export default function ProblemDetailPage() {
                         onClick={handleUnlockNextHint}
                         className="border-amber-500/40 text-amber-400 hover:border-amber-400"
                       >
-                        Unlock Hint {unlockedHints + 1}
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        <span>Unlock Hint {unlockedHints + 1}</span>
                       </Button>
                     )}
                   </div>
@@ -575,7 +568,24 @@ export default function ProblemDetailPage() {
                   )}
                 </MotionCard>
 
-                {/* AI Analysis & Pattern Detection */}
+                {/* Blurred-by-Default 3-Stage Solution Progression */}
+                <BlurredSolutionExplorer
+                  solutions={solutions}
+                  approachesMeta={approachesMeta}
+                  onRevealCode={() => {
+                    setHintCount((hc) => hc + 1)
+                    if (recordStatus === 'not_attempted') {
+                      setRecordStatus('solved_with_hints')
+                    }
+                  }}
+                  onLoadIntoEditor={(code, lang) => {
+                    setWorkspaceMode('practice')
+                    setEditorInjectLang(lang)
+                    setEditorInjectCode(code)
+                  }}
+                />
+
+                {/* Problem Breakdown & Pattern Classification */}
                 <MotionCard className="p-6 rounded-2xl space-y-5">
                   <div className="flex flex-wrap justify-between items-center gap-2">
                     <h2 className="text-base font-bold text-[var(--dia-fg)]">
@@ -600,13 +610,13 @@ export default function ProblemDetailPage() {
                   )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-4 bg-orange-500/10 rounded-xl border border-[var(--dia-border)]">
+                    <div className="p-4 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border)]">
                       <div className="flex justify-between items-center mb-1">
                         <h3 className="text-[11px] font-mono font-semibold uppercase text-[var(--dia-accent)]">
                           Primary DSA Pattern
                         </h3>
                         {typeof patternInfo.confidence_score === 'number' && (
-                          <span className="text-xs font-mono font-semibold text-emerald-400">
+                          <span className="text-xs font-mono font-semibold text-[var(--dia-secondary)]">
                             {Math.round(patternInfo.confidence_score * 100)}% match
                           </span>
                         )}
@@ -632,20 +642,8 @@ export default function ProblemDetailPage() {
                           ? patternInfo.data_structures.join(', ')
                           : 'Standard primitives'}
                       </p>
-                      {Array.isArray(patternInfo.candidate_algorithms) &&
-                        patternInfo.candidate_algorithms.length > 0 && (
-                          <p className="text-xs text-[var(--dia-muted)] mt-1">
-                            Algorithms: {patternInfo.candidate_algorithms.join(', ')}
-                          </p>
-                        )}
                     </div>
                   </div>
-
-                  {patternInfo.reasoning && (
-                    <p className="text-sm text-[var(--dia-fg)]/90 leading-relaxed">
-                      {patternInfo.reasoning}
-                    </p>
-                  )}
 
                   {edgeCases.length > 0 && (
                     <div>
@@ -661,190 +659,13 @@ export default function ProblemDetailPage() {
                   )}
                 </MotionCard>
 
-                {/* 3-Stage Optimal Thinker Journey + Interactive Solution Comparator */}
-                {solutions.length > 0 && (
-                  <MotionCard className="rounded-2xl overflow-hidden">
-                    <div className="p-5 border-b border-[var(--dia-border-subtle)] flex flex-wrap justify-between items-center gap-3">
-                      <div>
-                        <div className="text-[11px] font-mono font-bold uppercase text-[var(--dia-accent)]">
-                          Optimal Thinker Progression
-                        </div>
-                        <h2 className="text-lg font-bold text-[var(--dia-fg)]">
-                          Brute Force &rarr; Better &rarr; Optimal Journey
-                        </h2>
-                        <p className="text-xs text-[var(--dia-muted)]">
-                          Click each stage to learn what bottleneck hurts, what mental clue unlocks the next level, and compare code.
-                        </p>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setShowSolutions((v) => !v)}
-                      >
-                        {showSolutions ? 'Hide Code' : 'Reveal Full Solutions'}
-                      </Button>
-                    </div>
-
-                    <div className="p-5 space-y-5">
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        {availableApproaches.map((appType, idx) => {
-                          const meta =
-                            approachesMeta.find((a) => a.approach_type === appType) || {}
-                          const sampleSol = solutions.find((s) => s.approach_type === appType)
-                          const isSelected = selectedApproach === appType
-                          const stageTitle =
-                            appType === 'brute_force'
-                              ? `${idx + 1}. Brute Force`
-                              : appType === 'optimized'
-                                ? `${idx + 1}. Better / Optimized`
-                                : `${idx + 1}. Optimal Thinker ★`
-                          return (
-                            <button
-                              key={appType}
-                              type="button"
-                              onClick={() => setSelectedApproach(appType)}
-                              className={`text-left p-3.5 rounded-xl border transition-all ${
-                                isSelected
-                                  ? 'border-[var(--dia-accent)] bg-orange-500/15 shadow-sm'
-                                  : 'border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] opacity-85 hover:opacity-100'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="text-xs font-bold text-[var(--dia-fg)]">
-                                  {stageTitle}
-                                </span>
-                                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--dia-surface-solid)] text-[var(--dia-accent)] font-bold">
-                                  {sampleSol?.time_complexity || meta.time_complexity || 'O(?)'}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-[var(--dia-muted)] line-clamp-2">
-                                {meta.description || sampleSol?.explanation || 'Click to inspect approach'}
-                              </p>
-                            </button>
-                          )
-                        })}
-                      </div>
-
-                      {activeSolution && (
-                        <div className="space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap gap-2 text-xs font-mono">
-                              <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
-                                Time: {activeSolution.time_complexity || 'N/A'}
-                              </span>
-                              <span className="px-2.5 py-1 rounded-md bg-orange-500/15 text-[var(--dia-accent)] border border-orange-500/30 font-semibold">
-                                Space: {activeSolution.space_complexity || 'N/A'}
-                              </span>
-                            </div>
-
-                            {availableApproaches.indexOf(selectedApproach) <
-                              availableApproaches.length - 1 && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                onClick={() => {
-                                  const nextIdx =
-                                    availableApproaches.indexOf(selectedApproach) + 1
-                                  if (availableApproaches[nextIdx]) {
-                                    setSelectedApproach(availableApproaches[nextIdx])
-                                  }
-                                }}
-                              >
-                                Level Up to Next Stage &rarr;
-                              </Button>
-                            )}
-                          </div>
-
-                          {activeSolution.explanation && (
-                            <p className="text-sm text-[var(--dia-fg)] leading-relaxed">
-                              {activeSolution.explanation}
-                            </p>
-                          )}
-
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                            <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
-                              <div className="font-mono font-bold text-rose-400 mb-1">
-                                {selectedApproach === 'optimal'
-                                  ? '✓ WHY THIS HITS OPTIMAL BOUND'
-                                  : '🔍 BOTTLENECK AT THIS STAGE'}
-                              </div>
-                              <p className="text-[var(--dia-muted)]">
-                                {activeApproachMeta?.bottleneck ||
-                                  activeApproachMeta?.trade_offs ||
-                                  'Inspect time/space growth against input constraints to spot repeated work.'}
-                              </p>
-                            </div>
-
-                            <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
-                              <div className="font-mono font-bold text-emerald-400 mb-1">
-                                💡 HOW AN OPTIMAL THINKER LEVELS UP
-                              </div>
-                              <p className="text-[var(--dia-muted)]">
-                                {activeApproachMeta?.mental_leap ||
-                                  activeSolution.correctness_notes ||
-                                  'Identify the core problem invariant that eliminates redundant state checks.'}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {showSolutions && activeSolution && (
-                        <div className="pt-3 border-t border-[var(--dia-border-subtle)] space-y-3">
-                          <div className="flex flex-wrap justify-between items-center gap-3">
-                            <div className="flex gap-1.5 bg-[var(--dia-sub)] p-1 rounded-lg border border-[var(--dia-border-subtle)]">
-                              {(
-                                ['python', 'cpp', 'rust'].filter(
-                                  (lang) =>
-                                    lang !== 'rust' ||
-                                    solutions.some((s) => s.language === 'rust')
-                                ) as Array<'python' | 'cpp' | 'rust'>
-                              ).map((lang) => (
-                                <button
-                                  key={lang}
-                                  type="button"
-                                  onClick={() => setSelectedLang(lang)}
-                                  className={`px-3 py-1 rounded text-xs font-mono font-semibold transition-colors ${
-                                    selectedLang === lang
-                                      ? 'bg-orange-600 text-white'
-                                      : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
-                                  }`}
-                                >
-                                  {lang === 'cpp'
-                                    ? 'C++'
-                                    : lang === 'rust'
-                                      ? '🦀 Rust'
-                                      : 'Python'}
-                                </button>
-                              ))}
-                            </div>
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => handleCopyCode(activeSolution.source_code)}
-                            >
-                              {copied ? 'Copied!' : 'Copy Code'}
-                            </Button>
-                          </div>
-
-                          <pre className="text-xs font-mono bg-[#09090c] text-orange-100 border border-orange-500/25 p-4 rounded-xl overflow-x-auto max-h-96 overflow-y-auto leading-relaxed">
-                            {activeSolution.source_code}
-                          </pre>
-                        </div>
-                      )}
-                    </div>
-                  </MotionCard>
-                )}
-
-                {/* Dry Run & Engineering Context */}
+                {/* Dry Run & Complexity */}
                 {(explanationInfo.dry_run ||
                   explanationInfo.optimization_reasoning ||
                   complexityInfo.constraint_compatibility) && (
                   <MotionCard className="p-6 rounded-2xl space-y-4">
                     <h2 className="text-base font-bold text-[var(--dia-fg)]">
-                      Dry Run, Complexity &amp; Real-World Engineering
+                      Dry Run, Complexity &amp; Engineering Context
                     </h2>
 
                     {complexityInfo.constraint_compatibility && (
@@ -856,67 +677,47 @@ export default function ProblemDetailPage() {
                       </div>
                     )}
 
-                    {explanationInfo.optimization_reasoning && (
-                      <div>
-                        <h3 className="text-[11px] font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                          Optimization Journey
-                        </h3>
-                        <p className="text-sm text-[var(--dia-fg)]/90 leading-relaxed">
-                          {explanationInfo.optimization_reasoning}
-                        </p>
-                      </div>
-                    )}
-
                     {explanationInfo.dry_run && (
-                      <div>
-                        <h3 className="text-[11px] font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1.5">
-                          Step-by-Step Dry Run
-                        </h3>
-                        <pre className="bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] p-4 rounded-xl text-xs text-[var(--dia-fg)] font-mono whitespace-pre-wrap leading-relaxed">
-                          {explanationInfo.dry_run}
-                        </pre>
-                      </div>
+                      <pre className="bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] p-4 rounded-xl text-xs text-[var(--dia-fg)] font-mono whitespace-pre-wrap leading-relaxed">
+                        {explanationInfo.dry_run}
+                      </pre>
                     )}
-
-                    {Array.isArray(explanationInfo.real_world_applications) &&
-                      explanationInfo.real_world_applications.length > 0 && (
-                        <div>
-                          <h3 className="text-[11px] font-mono font-semibold uppercase text-[var(--dia-muted)] mb-2">
-                            Real-World Software Engineering Applications
-                          </h3>
-                          <ul className="list-disc list-inside text-sm text-[var(--dia-fg)]/90 space-y-1">
-                            {explanationInfo.real_world_applications.map((app: string, i: number) => (
-                              <li key={i}>{app}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
                   </MotionCard>
                 )}
               </>
             )}
           </div>
 
-          {/* DRAGGABLE VERTICAL SPLIT-PANE RESIZER (Desktop lg+) */}
+          {/* DRAGGABLE VERTICAL SPLIT-PANE RESIZER */}
           <div
             data-testid="workspace-resizer"
             onMouseDown={handleSplitMouseDown}
-            onDoubleClick={() => setLeftPanePct(62)}
+            onDoubleClick={() => setLeftPanePct(58)}
             title="Drag left or right to resize panes (double-click to reset)"
             className="hidden lg:flex w-6 self-stretch cursor-col-resize items-start justify-center pt-24 group shrink-0"
           >
             <div
               className={`w-1.5 h-28 rounded-full transition-all ${
                 isDraggingSplit
-                  ? 'bg-orange-500 scale-y-110'
+                  ? 'bg-[var(--dia-accent)] scale-y-110'
                   : 'bg-[var(--dia-border-subtle)] group-hover:bg-[var(--dia-accent)]'
               }`}
             />
           </div>
 
-          {/* RIGHT INTERACTIVE STUDIO & LEARNING TRACKER PANE */}
-          <div className="w-full lg:flex-1 min-w-[300px] space-y-6">
-            {/* Standalone DIA Pulse Voice Coach Panel (Decoupled from Simulator & Step-Synced!) */}
+          {/* RIGHT PANE: Interactive Code Editor (Practice Mode), Voice Coach, Learning Tracker */}
+          <div className="w-full lg:flex-1 min-w-[320px] space-y-6">
+            {workspaceMode === 'practice' && (
+              <CodeEditorWorkspace
+                storageKey={`problem-${problemId}`}
+                problemPlatform={problem.platform}
+                problemUrl={problem.problem_url}
+                externalCode={editorInjectCode}
+                externalLanguage={editorInjectLang}
+                onAfterJudgeSubmit={(msg) => setVerifyMessage({ type: 'ok', text: msg })}
+              />
+            )}
+
             <AudioCoachPanel
               problemId={problemId}
               audioExplainer={audioExplainer}
@@ -933,15 +734,13 @@ export default function ProblemDetailPage() {
               onPauseVisualAutoplay={() => setPauseSimSignal((c) => c + 1)}
             />
 
-            {/* Learning Tracker & Official AC Sync (Zero white boxes!) */}
+            {/* Learning Tracker */}
             <MotionCard className="p-6 rounded-2xl">
               <form onSubmit={handleSaveProgress} className="space-y-4">
                 <div>
-                  <h2 className="text-base font-bold text-[var(--dia-fg)]">
-                    Learning Tracker
-                  </h2>
+                  <h2 className="text-base font-bold text-[var(--dia-fg)]">Learning Tracker</h2>
                   <p className="text-xs text-[var(--dia-muted)] mt-0.5">
-                    Log your attempt to track independent mastery and schedule spaced revisions.
+                    Log your attempt to track mastery and schedule spaced revisions.
                   </p>
                 </div>
 
@@ -974,7 +773,7 @@ export default function ProblemDetailPage() {
                         onClick={() => setConfidence(n)}
                         className={`py-1.5 rounded-lg text-sm font-mono font-semibold border transition-colors ${
                           confidence === n
-                            ? 'bg-orange-600 text-white border-orange-500 shadow-sm'
+                            ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] border-[var(--dia-accent)] shadow-sm'
                             : 'bg-[var(--dia-sub)] text-[var(--dia-fg)] border-[var(--dia-border-subtle)] hover:border-[var(--dia-accent)]'
                         }`}
                       >
@@ -986,12 +785,12 @@ export default function ProblemDetailPage() {
 
                 <div>
                   <label className="block text-[11px] font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1.5">
-                    Hints Used
+                    Hints / Peeks Used
                   </label>
                   <input
                     type="number"
                     min={0}
-                    max={10}
+                    max={20}
                     value={hintCount}
                     onChange={(e) => setHintCount(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-1.5 border border-[var(--dia-border)] rounded-lg text-sm font-mono outline-none focus:border-[var(--dia-accent)]"
@@ -1012,7 +811,7 @@ export default function ProblemDetailPage() {
                 </div>
 
                 {nextRevisionAt && (
-                  <div className="p-2.5 bg-orange-500/10 border border-[var(--dia-border)] rounded-lg text-xs text-[var(--dia-fg)]">
+                  <div className="p-2.5 bg-[var(--dia-sub)] border border-[var(--dia-border)] rounded-lg text-xs text-[var(--dia-fg)]">
                     Next scheduled review:{' '}
                     <strong className="text-[var(--dia-accent)]">
                       {new Date(nextRevisionAt).toLocaleDateString()}
@@ -1026,16 +825,10 @@ export default function ProblemDetailPage() {
                   </div>
                 )}
 
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={savingRecord}
-                  className="w-full"
-                >
+                <Button type="submit" variant="primary" disabled={savingRecord} className="w-full">
                   {savingRecord ? 'Saving...' : 'Save Learning Progress'}
                 </Button>
 
-                {/* Official External Platform AC Verification */}
                 {problem.platform && (
                   <div className="pt-4 border-t border-[var(--dia-border-subtle)] space-y-2.5">
                     <div className="flex justify-between items-center">
@@ -1052,7 +845,7 @@ export default function ProblemDetailPage() {
 
                     {externalVerified ? (
                       <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400 space-y-1">
-                        <div className="font-bold">✓ Official Accepted (AC) Confirmed</div>
+                        <div className="font-bold">Official Accepted (AC) Confirmed</div>
                         {externalMeta?.handle && (
                           <div className="text-[var(--dia-fg)]">
                             Handle: <strong>@{externalMeta.handle}</strong>
@@ -1064,11 +857,6 @@ export default function ProblemDetailPage() {
                             <span className="font-mono">{externalMeta.submission_id}</span>
                           </div>
                         )}
-                        {externalMeta?.language && (
-                          <div className="text-[var(--dia-fg)]">
-                            Language: {externalMeta.language}
-                          </div>
-                        )}
                       </div>
                     ) : (
                       <Button
@@ -1077,7 +865,7 @@ export default function ProblemDetailPage() {
                         size="sm"
                         disabled={verifyingAc}
                         onClick={handleVerifyExternalAc}
-                        className="w-full border-emerald-500/40 text-emerald-400 hover:border-emerald-400"
+                        className="w-full border-[var(--dia-secondary)]/50 text-[var(--dia-secondary)] hover:border-[var(--dia-secondary)]"
                       >
                         {verifyingAc
                           ? `Checking ${problem.platform}...`
@@ -1101,37 +889,17 @@ export default function ProblemDetailPage() {
               </form>
             </MotionCard>
 
-            {/* Next Learning Recommendations */}
             {Array.isArray(recInfo.related_problems) &&
               recInfo.related_problems.length > 0 && (
                 <MotionCard className="p-6 rounded-2xl space-y-4">
                   <h2 className="text-base font-bold text-[var(--dia-fg)]">
                     Next Recommended Steps
                   </h2>
-                  <div>
-                    <h3 className="text-[11px] font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1.5">
-                      Related Practice Problems
-                    </h3>
-                    <ul className="list-disc list-inside text-sm text-[var(--dia-fg)]/90 space-y-1">
-                      {recInfo.related_problems.map((rp: string, i: number) => (
-                        <li key={i}>{rp}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {Array.isArray(recInfo.next_objectives) &&
-                    recInfo.next_objectives.length > 0 && (
-                      <div>
-                        <h3 className="text-[11px] font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1.5">
-                          Learning Objectives
-                        </h3>
-                        <ul className="list-disc list-inside text-xs text-[var(--dia-muted)] space-y-1">
-                          {recInfo.next_objectives.map((obj: string, i: number) => (
-                            <li key={i}>{obj}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
+                  <ul className="list-disc list-inside text-sm text-[var(--dia-fg)]/90 space-y-1">
+                    {recInfo.related_problems.map((rp: string, i: number) => (
+                      <li key={i}>{rp}</li>
+                    ))}
+                  </ul>
                 </MotionCard>
               )}
           </div>
