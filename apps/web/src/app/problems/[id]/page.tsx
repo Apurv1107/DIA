@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
+import { MotionCard } from '@/components/MotionCard'
 import { AlgorithmVisualizer, VisualTrace, AudioExplainer } from '@/components/AlgorithmVisualizer'
 import { get, post } from '@/lib/api'
 import { Problem, ProblemAnalysis, Solution, LearningRecord } from '@/types'
@@ -25,8 +26,8 @@ export default function ProblemDetailPage() {
   // Progressive Hint Ladder & Solution Comparator state
   const [unlockedHints, setUnlockedHints] = useState<number>(0)
   const [showSolutions, setShowSolutions] = useState<boolean>(false)
-  const [selectedApproach, setSelectedApproach] = useState<string>('optimal')
-  const [selectedLang, setSelectedLang] = useState<'python' | 'cpp'>('python')
+  const [selectedApproach, setSelectedApproach] = useState<string>('brute_force')
+  const [selectedLang, setSelectedLang] = useState<'python' | 'cpp' | 'rust'>('python')
   const [copied, setCopied] = useState(false)
 
   // Learning Progress & Spaced-Repetition state
@@ -58,10 +59,11 @@ export default function ProblemDetailPage() {
         const loadedSolutions = sRes || []
         setSolutions(loadedSolutions)
 
-        // Pick default approach tab based on available approaches
+        // Start learners at Brute Force when available so they walk Brute -> Optimized -> Optimal!
         const types = Array.from(new Set(loadedSolutions.map((s) => s.approach_type)))
-        if (types.includes('optimal')) setSelectedApproach('optimal')
+        if (types.includes('brute_force')) setSelectedApproach('brute_force')
         else if (types.includes('optimized')) setSelectedApproach('optimized')
+        else if (types.includes('optimal')) setSelectedApproach('optimal')
         else if (types.length > 0) setSelectedApproach(types[0])
 
         if (lrRes) {
@@ -526,16 +528,19 @@ export default function ProblemDetailPage() {
                   )}
                 </div>
 
-                {/* Interactive Solution Comparator */}
+                {/* 3-Stage Optimal Thinker Journey + Interactive Solution Comparator */}
                 {solutions.length > 0 && (
-                  <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                    <div className="p-4 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
+                  <MotionCard className="overflow-hidden">
+                    <div className="p-5 border-b border-[var(--dia-border-subtle)] flex flex-wrap justify-between items-center gap-3">
                       <div>
-                        <h2 className="text-lg font-semibold text-gray-900">
-                          Solution Comparator (Brute Force &rarr; Optimal)
+                        <div className="text-[11px] font-mono font-bold uppercase text-[var(--dia-accent)]">
+                          Optimal Thinker Progression
+                        </div>
+                        <h2 className="text-lg font-bold">
+                          Brute Force &rarr; Better &rarr; Optimal Journey
                         </h2>
-                        <p className="text-xs text-gray-500">
-                          Compare approaches across Python and C++ with complexity trade-offs.
+                        <p className="text-xs text-[var(--dia-muted)]">
+                          Click each stage to learn what bottleneck hurts, what mental clue unlocks the next level, and compare code.
                         </p>
                       </div>
                       <Button
@@ -547,41 +552,136 @@ export default function ProblemDetailPage() {
                       </Button>
                     </div>
 
-                    {showSolutions && activeSolution && (
-                      <div className="p-5 space-y-4">
-                        {/* Approach & Language Switchers */}
-                        <div className="flex flex-wrap justify-between items-center gap-3">
-                          <div className="flex gap-1.5 bg-gray-100 p-1 rounded-md">
-                            {availableApproaches.map((appType) => (
-                              <button
-                                key={appType}
+                    <div className="p-5 space-y-5">
+                      {/* 3-Stage Clickable Cards (Always visible so you learn HOW to think before seeing code!) */}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {availableApproaches.map((appType, idx) => {
+                          const meta =
+                            approachesMeta.find((a) => a.approach_type === appType) || {}
+                          const sampleSol = solutions.find((s) => s.approach_type === appType)
+                          const isSelected = selectedApproach === appType
+                          const stageTitle =
+                            appType === 'brute_force'
+                              ? `${idx + 1}. Brute Force`
+                              : appType === 'optimized'
+                                ? `${idx + 1}. Better / Optimized`
+                                : `${idx + 1}. Optimal Thinker ★`
+                          return (
+                            <button
+                              key={appType}
+                              type="button"
+                              onClick={() => setSelectedApproach(appType)}
+                              className={`text-left p-3.5 rounded-xl border transition-all ${
+                                isSelected
+                                  ? 'border-[var(--dia-accent)] bg-orange-500/15 shadow-sm'
+                                  : 'border-[var(--dia-border-subtle)] bg-[var(--dia-sub)] opacity-80 hover:opacity-100'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <span className="text-xs font-extrabold">{stageTitle}</span>
+                                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-black/20 text-[var(--dia-accent)] font-bold">
+                                  {sampleSol?.time_complexity || meta.time_complexity || 'O(?)'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[var(--dia-muted)] line-clamp-2">
+                                {meta.description || sampleSol?.explanation || 'Click to inspect approach'}
+                              </p>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {/* Active Stage Coaching: Idea + Bottleneck + Optimal Thinker Leap */}
+                      {activeSolution && (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-2 text-xs font-mono">
+                              <span className="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
+                                Time: {activeSolution.time_complexity || 'N/A'}
+                              </span>
+                              <span className="px-2.5 py-1 rounded bg-orange-500/15 text-orange-400 border border-orange-500/30 font-semibold">
+                                Space: {activeSolution.space_complexity || 'N/A'}
+                              </span>
+                            </div>
+
+                            {availableApproaches.indexOf(selectedApproach) <
+                              availableApproaches.length - 1 && (
+                              <Button
                                 type="button"
-                                onClick={() => setSelectedApproach(appType)}
-                                className={`px-3 py-1.5 rounded text-xs font-semibold capitalize transition-colors ${
-                                  selectedApproach === appType
-                                    ? 'bg-white text-blue-700 shadow-sm'
-                                    : 'text-gray-600 hover:text-gray-900'
-                                }`}
+                                size="sm"
+                                variant="primary"
+                                onClick={() => {
+                                  const nextIdx =
+                                    availableApproaches.indexOf(selectedApproach) + 1
+                                  if (availableApproaches[nextIdx]) {
+                                    setSelectedApproach(availableApproaches[nextIdx])
+                                  }
+                                }}
                               >
-                                {appType.replace(/_/g, ' ')}
-                              </button>
-                            ))}
+                                Level Up to Next Stage &rarr;
+                              </Button>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <div className="flex gap-1 bg-gray-100 p-1 rounded-md">
-                              {(['python', 'cpp'] as const).map((lang) => (
+                          {activeSolution.explanation && (
+                            <p className="text-sm leading-relaxed">{activeSolution.explanation}</p>
+                          )}
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                            <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
+                              <div className="font-mono font-bold text-rose-400 mb-1">
+                                {selectedApproach === 'optimal'
+                                  ? '✓ WHY THIS HITS OPTIMAL BOUND'
+                                  : '🔍 BOTTLENECK AT THIS STAGE'}
+                              </div>
+                              <p className="text-[var(--dia-muted)]">
+                                {activeApproachMeta?.bottleneck ||
+                                  activeApproachMeta?.trade_offs ||
+                                  'Inspect time/space growth against input constraints to spot repeated work.'}
+                              </p>
+                            </div>
+
+                            <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
+                              <div className="font-mono font-bold text-emerald-400 mb-1">
+                                💡 HOW AN OPTIMAL THINKER LEVELS UP
+                              </div>
+                              <p className="text-[var(--dia-muted)]">
+                                {activeApproachMeta?.mental_leap ||
+                                  activeSolution.correctness_notes ||
+                                  'Identify the core problem invariant that eliminates redundant state checks.'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Gated Code Comparator (Python | C++ | Rust) */}
+                      {showSolutions && activeSolution && (
+                        <div className="pt-3 border-t border-[var(--dia-border-subtle)] space-y-3">
+                          <div className="flex flex-wrap justify-between items-center gap-3">
+                            <div className="flex gap-1.5 bg-[var(--dia-sub)] p-1 rounded-lg border border-[var(--dia-border-subtle)]">
+                              {(
+                                ['python', 'cpp', 'rust'].filter(
+                                  (lang) =>
+                                    lang !== 'rust' ||
+                                    solutions.some((s) => s.language === 'rust')
+                                ) as Array<'python' | 'cpp' | 'rust'>
+                              ).map((lang) => (
                                 <button
                                   key={lang}
                                   type="button"
                                   onClick={() => setSelectedLang(lang)}
-                                  className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                                  className={`px-3 py-1 rounded text-xs font-mono font-semibold transition-colors ${
                                     selectedLang === lang
-                                      ? 'bg-blue-600 text-white'
-                                      : 'text-gray-600 hover:text-gray-900'
+                                      ? 'bg-orange-600 text-white'
+                                      : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                                   }`}
                                 >
-                                  {lang === 'cpp' ? 'C++' : 'Python'}
+                                  {lang === 'cpp'
+                                    ? 'C++'
+                                    : lang === 'rust'
+                                      ? '🦀 Rust'
+                                      : 'Python'}
                                 </button>
                               ))}
                             </div>
@@ -594,41 +694,14 @@ export default function ProblemDetailPage() {
                               {copied ? 'Copied!' : 'Copy Code'}
                             </Button>
                           </div>
+
+                          <pre className="text-xs font-mono bg-[#09090c] text-orange-100 border border-orange-500/25 p-4 rounded-xl overflow-x-auto max-h-96 overflow-y-auto leading-relaxed">
+                            {activeSolution.source_code}
+                          </pre>
                         </div>
-
-                        {/* Complexity Badges */}
-                        <div className="flex flex-wrap gap-3 text-xs">
-                          <span className="px-2.5 py-1 rounded bg-green-50 text-green-800 border border-green-200 font-medium">
-                            Time: {activeSolution.time_complexity || 'N/A'}
-                          </span>
-                          <span className="px-2.5 py-1 rounded bg-purple-50 text-purple-800 border border-purple-200 font-medium">
-                            Space: {activeSolution.space_complexity || 'N/A'}
-                          </span>
-                        </div>
-
-                        {activeSolution.explanation && (
-                          <p className="text-sm text-gray-700">{activeSolution.explanation}</p>
-                        )}
-
-                        <pre className="text-xs font-mono bg-gray-900 text-gray-100 p-4 rounded-lg overflow-x-auto max-h-96 overflow-y-auto leading-relaxed">
-                          {activeSolution.source_code}
-                        </pre>
-
-                        {activeSolution.correctness_notes && (
-                          <div className="p-3 bg-gray-50 rounded border border-gray-100 text-xs text-gray-700">
-                            <span className="font-semibold text-gray-900">Why it works: </span>
-                            {activeSolution.correctness_notes}
-                          </div>
-                        )}
-                        {activeApproachMeta?.trade_offs && (
-                          <div className="p-3 bg-gray-50 rounded border border-gray-100 text-xs text-gray-700">
-                            <span className="font-semibold text-gray-900">Trade-offs: </span>
-                            {activeApproachMeta.trade_offs}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  </MotionCard>
                 )}
 
                 {/* Dry Run & Engineering Context */}

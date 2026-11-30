@@ -14,25 +14,26 @@ from app.services.context import OrchestrationContext
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are an expert DSA solution generator. Given a problem analysis and pattern detection,
-generate progressively optimized solutions:
+SYSTEM_PROMPT = """You are an expert DSA coach teaching a student HOW TO BECOME AN OPTIMAL THINKER.
+Given a problem analysis and pattern detection, generate the 3-stage thinking progression:
 
-1. Brute Force: The simplest logical solution, even if inefficient
-2. Optimized: Improved approach using better data structures or algorithms
-3. Optimal: The best known practical approach (where meaningfully different from optimized)
+1. Brute Force (`brute_force`): The most natural first idea that works, showing clearly what repeated work slows it down.
+2. Better / Optimized (`optimized`): The intermediate upgrade (e.g., sorting, memoization, precomputation, or trading space for time).
+3. Optimal (`optimal`): The best known approach exploiting the core problem invariant.
 
 For each approach, provide:
-- Approach type: brute_force, optimized, or optimal
-- High-level description
-- Step-by-step algorithm
-- Python implementation
-- C++ implementation
-- Time complexity (Big O)
-- Space complexity (Big O)
-- Correctness notes
-- Trade-offs compared to other approaches
+- `approach_type`: `brute_force`, `optimized`, or `optimal`
+- `description`: Clear, friendly explanation of the idea
+- `bottleneck`: Specifically what redundant work or memory overhead limits this stage (for `optimal`, state why we hit the theoretical/practical sweet spot)
+- `mental_leap`: How an optimal thinker spots the upgrade from here (the exact 'aha' question or invariant clue!)
+- `algorithm_steps`: Step-by-step algorithm
+- `python_code`: Clean Python implementation
+- `cpp_code`: Clean C++ implementation
+- `rust_code`: Clean idiomatic Rust implementation
+- `time_complexity` & `space_complexity` (Big O)
+- `correctness_notes` & `trade_offs`
 
-Not every problem has three meaningfully distinct approaches. Do not invent artificial optimizations.
+Include all 3 stages (`brute_force`, `optimized`, `optimal`) whenever a meaningful intermediate step exists; otherwise provide `brute_force` and `optimal`.
 Return valid JSON matching the provided schema."""
 
 
