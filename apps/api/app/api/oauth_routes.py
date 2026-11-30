@@ -10,6 +10,7 @@ Supports:
 
 import base64
 import json
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -29,6 +30,7 @@ from app.ingestion.codeforces import fetch_user_profile as fetch_cf_profile
 from app.ingestion.platform_detector import SUPPORTED_PLATFORMS
 from app.models import PlatformConnection, Profile
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["oauth"])
 
 SOCIAL_PROVIDERS = ("google", "github", "linkedin")
@@ -455,7 +457,9 @@ async def oauth_provider_callback(
     try:
         identity = await _exchange_oauth_identity(prov, code)
     except Exception as exc:
-        msg = urlencode({"oauth_error": f"{prov.capitalize()} authentication failed: {exc}"})
+        logger.warning("OAuth callback error for %s: %s", prov, exc)
+        safe_label = OAUTH_LABELS.get(prov, prov.capitalize())
+        msg = urlencode({"oauth_error": f"{safe_label} authentication could not be completed. Please try again."})
         target = "/platforms" if mode == "connect" else "/login"
         return RedirectResponse(url=f"{frontend}{target}?{msg}")
 
@@ -524,4 +528,5 @@ async def oauth_provider_callback(
 
     jwt_token = create_access_token(data={"sub": str(user.id), "email": user.email})
     q = urlencode({"token": jwt_token, "provider": prov})
-    return RedirectResponse(url=f"{frontend}/oauth/callback?{q}")
+    # Deliver JWT in URL fragment so it never appears in server access logs or Referer headers
+    return RedirectResponse(url=f"{frontend}/oauth/callback#{q}")

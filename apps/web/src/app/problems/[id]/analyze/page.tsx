@@ -5,8 +5,12 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useRef, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
+import { MotionCard } from '@/components/MotionCard'
+import { BlurredSolutionExplorer } from '@/components/BlurredSolutionExplorer'
 import { post } from '@/lib/api'
+import { Solution } from '@/types'
 import { useParams, useRouter } from 'next/navigation'
+import { ArrowRight, RefreshCw, Sparkles } from 'lucide-react'
 
 export default function AnalyzePage() {
   const params = useParams()
@@ -16,7 +20,6 @@ export default function AnalyzePage() {
   const [result, setResult] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [selectedLang, setSelectedLang] = useState<'python' | 'cpp'>('python')
   const initialStartedForId = useRef<string | null>(null)
 
   async function runAnalysis(forceRefresh = false) {
@@ -44,18 +47,18 @@ export default function AnalyzePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen">
         <Navbar />
         <div className="flex items-center justify-center py-28 px-4">
-          <div className="text-center max-w-md">
-            <div className="animate-spin rounded-full h-14 w-14 border-b-4 border-blue-600 mx-auto mb-4"></div>
-            <h2 className="text-lg font-semibold text-gray-900">
+          <MotionCard className="p-8 text-center max-w-md rounded-2xl">
+            <div className="animate-spin rounded-full h-14 w-14 border-b-4 border-[var(--dia-accent)] mx-auto mb-4" />
+            <h2 className="text-lg font-bold text-[var(--dia-fg)]">
               Running 6-Agent DIA Intelligence Pipeline...
             </h2>
-            <p className="text-sm text-gray-600 mt-1">
-              Analyzing problem statement, detecting DSA patterns, generating Python &amp; C++ solutions, proving complexity, and building dry-run explanations.
+            <p className="text-sm text-[var(--dia-muted)] mt-2 leading-relaxed">
+              Analyzing problem statement, detecting DSA patterns, synthesizing all 3 Brute-Force &rarr; Better &rarr; Optimal solutions (Python, C++, Rust), and preparing your blurred study reveal.
             </p>
-          </div>
+          </MotionCard>
         </div>
       </div>
     )
@@ -63,21 +66,22 @@ export default function AnalyzePage() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen">
         <Navbar />
         <div className="flex items-center justify-center py-24 px-4">
-          <div className="text-center p-8 bg-white border border-red-200 rounded-lg shadow-sm max-w-lg">
-            <h2 className="text-red-800 font-bold text-lg mb-2">Analysis Failed</h2>
-            <p className="text-red-600 text-sm mb-6">{error}</p>
+          <MotionCard className="text-center p-8 border-rose-500/40 rounded-2xl max-w-lg">
+            <h2 className="text-rose-400 font-bold text-lg mb-2">Analysis Failed</h2>
+            <p className="text-rose-300 text-sm mb-6">{error}</p>
             <div className="flex justify-center gap-3">
               <Button variant="outline" href={`/problems/${problemId}`}>
                 Back to Problem
               </Button>
               <Button variant="primary" onClick={() => runAnalysis(true)}>
-                Retry Analysis
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry Analysis</span>
               </Button>
             </div>
-          </div>
+          </MotionCard>
         </div>
       </div>
     )
@@ -98,200 +102,203 @@ export default function AnalyzePage() {
     model,
   } = result
 
-  // Support both serialized DB solutions and raw approaches
-  const displaySolutions =
+  // Normalize all 3 stages into Solution[] across python, cpp, and rust if persisted rows aren't populated
+  const normalizedSolutions: Solution[] =
     Array.isArray(solutions) && solutions.length > 0
-      ? solutions.filter((s: any) => s.language === selectedLang)
-      : (approaches as any[]).map((a: any) => ({
-          approach_type: a.approach_type,
-          language: selectedLang,
-          source_code: selectedLang === 'cpp' ? a.cpp_code : a.python_code,
-          explanation: a.description,
-          time_complexity: a.time_complexity,
-          space_complexity: a.space_complexity,
-        }))
+      ? (solutions as Solution[])
+      : (approaches as any[]).flatMap((a: any, idx: number) => {
+          const entries: Solution[] = []
+          for (const [lang, field] of [
+            ['python', 'python_code'],
+            ['cpp', 'cpp_code'],
+            ['rust', 'rust_code'],
+          ] as const) {
+            if (a[field]) {
+              entries.push({
+                id: `${a.approach_type}-${lang}-${idx}`,
+                problem_id: problemId,
+                user_id: '',
+                approach_type: a.approach_type,
+                language: lang,
+                source_code: a[field],
+                explanation: a.description,
+                time_complexity: a.time_complexity,
+                space_complexity: a.space_complexity,
+                correctness_notes: a.mental_leap || a.correctness_notes,
+                is_ai_generated: true,
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              })
+            }
+          }
+          return entries
+        })
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen">
       <Navbar />
-      <div className="max-w-5xl mx-auto px-6 py-8">
-        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
+      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">DIA Analysis Results</h1>
-            <div className="flex items-center gap-2 text-xs text-gray-500 mt-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-accent)] mb-1">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Multi-Agent Analysis</span>
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight text-[var(--dia-fg)]">
+              DIA Analysis Results
+            </h1>
+            <div className="flex items-center gap-2 text-xs font-mono text-[var(--dia-muted)] mt-1">
               <span>
-                Powered by <strong>{provider}</strong> ({model})
+                Powered by <strong className="text-[var(--dia-fg)]">{provider}</strong> ({model})
               </span>
               {cached && (
-                <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-800 font-medium">
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-[var(--dia-secondary)] border border-emerald-500/30 font-semibold">
                   Cached (Instant)
                 </span>
               )}
             </div>
           </div>
+
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => runAnalysis(true)}>
-              Regenerate
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Regenerate</span>
             </Button>
             <Button variant="primary" onClick={() => router.push(`/problems/${problemId}`)}>
-              Open Problem Workspace
+              <span>Open Practice Workspace</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Button>
           </div>
         </div>
 
         {/* Problem Analysis */}
-        <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
-          <h2 className="text-lg font-semibold mb-4">Problem Analysis</h2>
+        <MotionCard className="p-6 rounded-2xl space-y-4">
+          <h2 className="text-base font-bold text-[var(--dia-fg)]">Problem Analysis</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 bg-gray-50 rounded border border-gray-100">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Objective</h3>
-              <p className="text-gray-700 text-sm">{analysis.objective}</p>
+            <div className="p-4 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)]">
+              <h3 className="text-[11px] font-mono font-semibold text-[var(--dia-muted)] uppercase mb-1.5">
+                Objective
+              </h3>
+              <p className="text-[var(--dia-fg)] text-sm leading-relaxed">{analysis.objective}</p>
             </div>
-            <div className="p-4 bg-gray-50 rounded border border-gray-100">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Assessed Difficulty</h3>
-              <p className="text-gray-700 text-sm capitalize">{analysis.difficulty_assessment}</p>
+            <div className="p-4 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)]">
+              <h3 className="text-[11px] font-mono font-semibold text-[var(--dia-muted)] uppercase mb-1.5">
+                Assessed Difficulty
+              </h3>
+              <p className="text-[var(--dia-fg)] text-sm font-semibold capitalize">
+                {analysis.difficulty_assessment}
+              </p>
             </div>
-            <div className="p-4 bg-gray-50 rounded border border-gray-100 md:col-span-2">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Edge Cases</h3>
-              <ul className="list-disc list-inside text-gray-700 text-sm space-y-1">
+            <div className="p-4 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)] md:col-span-2">
+              <h3 className="text-[11px] font-mono font-semibold text-[var(--dia-muted)] uppercase mb-1.5">
+                Critical Edge Cases
+              </h3>
+              <ul className="list-disc list-inside text-[var(--dia-fg)]/90 text-sm space-y-1">
                 {((analysis.edge_cases as string[]) || []).map((ec: string, i: number) => (
                   <li key={i}>{ec}</li>
                 ))}
               </ul>
             </div>
           </div>
-        </div>
+        </MotionCard>
 
         {/* Pattern Detection */}
-        <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
-          <h2 className="text-lg font-semibold mb-4">Pattern Detection</h2>
-          <div className="flex flex-wrap items-center gap-2 mb-4">
-            <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full font-semibold text-sm">
+        <MotionCard className="p-6 rounded-2xl space-y-4">
+          <h2 className="text-base font-bold text-[var(--dia-fg)]">Pattern Detection</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-3 py-1 rounded-lg bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] font-mono font-semibold text-xs">
               Primary: {pattern_detection.primary_pattern}
             </span>
-            {((pattern_detection.secondary_patterns as string[]) || []).map((p: string, i: number) => (
-              <span key={i} className="bg-gray-100 text-gray-700 px-3 py-1 rounded-full text-sm">
-                {p}
-              </span>
-            ))}
-          </div>
-          <p className="text-gray-700 text-sm mb-3">{pattern_detection.reasoning}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-gray-500">Algorithms:</span>
-            {((pattern_detection.candidate_algorithms as string[]) || []).map((alg: string, i: number) => (
-              <span key={i} className="bg-gray-100 text-gray-700 px-2 py-1 rounded text-xs">
-                {alg}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Solutions */}
-        <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-lg font-semibold">Generated Solutions</h2>
-            <div className="flex gap-1 bg-gray-100 p-1 rounded-md">
-              {(['python', 'cpp'] as const).map((lang) => (
-                <button
-                  key={lang}
-                  type="button"
-                  onClick={() => setSelectedLang(lang)}
-                  className={`px-3 py-1 rounded text-xs font-semibold ${
-                    selectedLang === lang ? 'bg-blue-600 text-white' : 'text-gray-600'
-                  }`}
+            {((pattern_detection.secondary_patterns as string[]) || []).map(
+              (p: string, i: number) => (
+                <span
+                  key={i}
+                  className="px-3 py-1 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-fg)] font-mono text-xs"
                 >
-                  {lang === 'cpp' ? 'C++' : 'Python'}
-                </button>
-              ))}
-            </div>
+                  {p}
+                </span>
+              )
+            )}
           </div>
+          <p className="text-[var(--dia-fg)]/90 text-sm leading-relaxed">
+            {pattern_detection.reasoning}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-mono font-semibold text-[var(--dia-muted)]">
+              Algorithms:
+            </span>
+            {((pattern_detection.candidate_algorithms as string[]) || []).map(
+              (alg: string, i: number) => (
+                <span
+                  key={i}
+                  className="px-2 py-0.5 rounded bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)] font-mono text-xs"
+                >
+                  {alg}
+                </span>
+              )
+            )}
+          </div>
+        </MotionCard>
 
-          <div className="space-y-4">
-            {displaySolutions.map((sol: any, idx: number) => (
-              <div
-                key={`${sol.approach_type}-${sol.language}-${idx}`}
-                className="p-4 rounded-lg border border-gray-200 bg-gray-50"
-              >
-                <div className="flex justify-between items-start mb-2">
-                  <span className="font-semibold capitalize text-gray-900">
-                    {String(sol.approach_type || '').replace(/_/g, ' ')}
-                  </span>
-                  <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-medium">
-                    {selectedLang === 'cpp' ? 'C++' : 'Python'}
-                  </span>
-                </div>
-                <div className="text-xs text-gray-600 mb-2">
-                  Time: <strong>{sol.time_complexity}</strong> | Space:{' '}
-                  <strong>{sol.space_complexity}</strong>
-                </div>
-                {sol.explanation && (
-                  <p className="mb-3 text-sm text-gray-700">{sol.explanation}</p>
-                )}
-                <pre className="text-xs font-mono bg-gray-900 text-gray-100 p-4 rounded overflow-x-auto max-h-80 overflow-y-auto">
-                  {sol.source_code}
-                </pre>
-              </div>
-            ))}
-          </div>
-        </div>
+        {/* All-3-Stage Blurred Solution Explorer */}
+        <BlurredSolutionExplorer
+          solutions={normalizedSolutions}
+          approachesMeta={approaches || []}
+        />
 
-        {/* Complexity */}
-        <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 mb-6">
-          <h2 className="text-lg font-semibold mb-4">Complexity Analysis</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 bg-gray-50 rounded border border-gray-100">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Time Complexity</h3>
-              <p className="text-gray-700 text-sm">{complexity.time_complexity}</p>
+        {/* Complexity & Explanation */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <MotionCard className="p-6 rounded-2xl space-y-4">
+            <h2 className="text-base font-bold text-[var(--dia-fg)]">Complexity Proof</h2>
+            <div className="p-4 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)]">
+              <h3 className="text-[11px] font-mono font-semibold text-[var(--dia-secondary)] uppercase mb-1">
+                Time Complexity
+              </h3>
+              <p className="text-[var(--dia-fg)] text-sm leading-relaxed">
+                {complexity.time_complexity}
+              </p>
             </div>
-            <div className="p-4 bg-gray-50 rounded border border-gray-100">
-              <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Space Complexity</h3>
-              <p className="text-gray-700 text-sm">{complexity.space_complexity}</p>
+            <div className="p-4 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)]">
+              <h3 className="text-[11px] font-mono font-semibold text-[var(--dia-accent)] uppercase mb-1">
+                Space Complexity
+              </h3>
+              <p className="text-[var(--dia-fg)] text-sm leading-relaxed">
+                {complexity.space_complexity}
+              </p>
             </div>
-          </div>
-        </div>
+          </MotionCard>
 
-        {/* Explanation & Recommendations */}
-        <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 space-y-4">
-          <h2 className="text-lg font-semibold">Step-by-Step Explanation &amp; Dry Run</h2>
-          <div>
-            <h3 className="text-sm font-semibold mb-1">Algorithm Intuition</h3>
-            <p className="text-gray-700 text-sm">{explanation.algorithm_explanation}</p>
-          </div>
-          {explanation.dry_run && (
-            <div>
-              <h3 className="text-sm font-semibold mb-1">Dry Run</h3>
-              <pre className="bg-gray-100 p-4 rounded text-xs text-gray-800 font-mono whitespace-pre-wrap">
+          <MotionCard className="p-6 rounded-2xl space-y-4">
+            <h2 className="text-base font-bold text-[var(--dia-fg)]">
+              Step-by-Step Explanation &amp; Dry Run
+            </h2>
+            <p className="text-[var(--dia-fg)]/90 text-sm leading-relaxed">
+              {explanation.algorithm_explanation}
+            </p>
+            {explanation.dry_run && (
+              <pre className="bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] p-4 rounded-xl text-xs text-[var(--dia-fg)] font-mono whitespace-pre-wrap leading-relaxed">
                 {explanation.dry_run}
               </pre>
-            </div>
-          )}
-          {Array.isArray(explanation.real_world_applications) &&
-            explanation.real_world_applications.length > 0 && (
-              <div>
-                <h3 className="text-sm font-semibold mb-1">Real-World Engineering Applications</h3>
-                <ul className="list-disc list-inside text-gray-700 text-sm space-y-1">
-                  {explanation.real_world_applications.map((app: string, i: number) => (
-                    <li key={i}>{app}</li>
-                  ))}
-                </ul>
-              </div>
             )}
-          {Array.isArray(recommendations.related_problems) &&
-            recommendations.related_problems.length > 0 && (
-              <div className="pt-3 border-t border-gray-100">
-                <h3 className="text-sm font-semibold mb-1">Recommended Related Problems</h3>
-                <div className="flex flex-wrap gap-2">
-                  {recommendations.related_problems.map((rp: string, i: number) => (
-                    <span
-                      key={i}
-                      className="px-2.5 py-1 bg-blue-50 text-blue-800 border border-blue-100 rounded text-xs font-medium"
-                    >
-                      {rp}
-                    </span>
-                  ))}
+            {Array.isArray(recommendations.related_problems) &&
+              recommendations.related_problems.length > 0 && (
+                <div className="pt-2 border-t border-[var(--dia-border-subtle)]">
+                  <h3 className="text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-2">
+                    Related Practice Problems
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recommendations.related_problems.map((rp: string, i: number) => (
+                      <span
+                        key={i}
+                        className="px-2.5 py-1 bg-[var(--dia-sub)] border border-[var(--dia-border)] text-[var(--dia-accent)] rounded-md text-xs font-mono"
+                      >
+                        {rp}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+          </MotionCard>
         </div>
       </div>
     </div>

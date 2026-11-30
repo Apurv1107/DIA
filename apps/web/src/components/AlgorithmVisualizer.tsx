@@ -363,7 +363,7 @@ export function AlgorithmVisualizer({
                 onClick={() => setStageMinHeight(preset.h)}
                 className={`px-2 py-0.5 rounded transition-colors ${
                   Math.abs(stageMinHeight - preset.h) < 35
-                    ? 'bg-orange-600 text-white font-semibold'
+                    ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] font-semibold'
                     : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                 }`}
               >
@@ -824,9 +824,9 @@ export function AlgorithmVisualizer({
               }}
               className={`h-2 flex-1 rounded-full transition-all ${
                 idx === clampedStepIdx
-                  ? 'bg-orange-500'
+                  ? 'bg-[var(--dia-accent-strong)]'
                   : idx < clampedStepIdx
-                    ? 'bg-orange-500/45 hover:bg-orange-500/70'
+                    ? 'bg-[var(--dia-accent)]/45 hover:bg-[var(--dia-accent)]/70'
                     : 'bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] hover:border-[var(--dia-accent)]'
               }`}
             />
@@ -902,7 +902,7 @@ export function AlgorithmVisualizer({
                 onClick={() => setSpeedMs(sp.ms)}
                 className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
                   speedMs === sp.ms
-                    ? 'bg-orange-600 text-white'
+                    ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
                     : 'bg-[var(--dia-sub)] text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                 }`}
               >

@@ -5,6 +5,7 @@ import { Button } from './Button'
 import { MotionCard } from './MotionCard'
 import { post } from '@/lib/api'
 import type { AudioExplainer, VisualTrace } from './AlgorithmVisualizer'
+import { Headphones, Play, RefreshCw, Square } from 'lucide-react'
 
 function isClientDialogueResolved(turns?: Array<{ speaker?: string; text?: string }>) {
   if (!Array.isArray(turns) || turns.length < 2) return false
@@ -178,9 +179,10 @@ export function AudioCoachPanel({
             type="button"
             disabled={loadingAudio}
             onClick={() => generateAudio(true, true)}
-            className="text-[11px] font-mono text-[var(--dia-muted)] hover:text-[var(--dia-accent)] transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--dia-muted)] hover:text-[var(--dia-accent)] transition-colors disabled:opacity-50"
           >
-            {loadingAudio ? 'Refreshing...' : '↻ Regenerate'}
+            <RefreshCw className="w-3 h-3" />
+            <span>{loadingAudio ? 'Refreshing...' : 'Regenerate'}</span>
           </button>
         )}
       </div>
@@ -204,7 +206,8 @@ export function AudioCoachPanel({
               onClick={() => generateAudio(false, true)}
               className="w-full"
             >
-              {loadingAudio ? 'Synthesizing Neural Voices...' : '🎧 90s Audio + Visual Walkthrough'}
+              <Headphones className="w-3.5 h-3.5" />
+              <span>{loadingAudio ? 'Synthesizing Neural Voices...' : '90s Audio + Visual Walkthrough'}</span>
             </Button>
           </div>
         ) : (
@@ -246,7 +249,8 @@ export function AudioCoachPanel({
                   onClick={stopAudioPlayback}
                   className="border-rose-500/40 text-rose-400 hover:border-rose-400"
                 >
-                  &#9209; Stop Audio
+                  <Square className="w-3 h-3" />
+                  <span>Stop Audio</span>
                 </Button>
               ) : (
                 <Button
@@ -254,9 +258,9 @@ export function AudioCoachPanel({
                   variant="primary"
                   size="sm"
                   onClick={() => playTurnSequence(audioExplainer, 0)}
-                  className="bg-emerald-600 hover:bg-emerald-500 border-emerald-500/40"
                 >
-                  &#9654; Play Dialogue
+                  <Play className="w-3 h-3" />
+                  <span>Play Dialogue</span>
                 </Button>
               )}
             </div>
@@ -335,13 +339,13 @@ export function AudioCoachPanel({
         audioExplainer &&
         activeTurnIdx !== null &&
         audioExplainer.turns[activeTurnIdx] && (
-          <div className="fixed bottom-4 right-4 left-4 md:left-auto md:max-w-md z-50 rounded-2xl bg-[#14141a]/95 border border-emerald-500/45 shadow-2xl p-3.5 text-zinc-100 flex items-center justify-between gap-3">
+          <div className="fixed bottom-4 right-4 left-4 md:left-auto md:max-w-md z-50 rounded-2xl bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] shadow-2xl p-3.5 text-[var(--dia-fg)] flex items-center justify-between gap-3">
             <div className="text-xs min-w-0">
-              <div className="font-mono font-bold text-emerald-400 text-[11px]">
-                🎧 DIA PULSE · {audioExplainer.turns[activeTurnIdx].speaker} (Step {currentStepIdx + 1}
-                {totalSteps > 0 ? `/${totalSteps}` : ''})
+              <div className="inline-flex items-center gap-1.5 font-mono font-bold text-[var(--dia-secondary)] text-[11px]">
+                <Headphones className="w-3.5 h-3.5" />
+                <span>DIA PULSE · {audioExplainer.turns[activeTurnIdx].speaker} (Step {currentStepIdx + 1}{totalSteps > 0 ? `/${totalSteps}` : ''})</span>
               </div>
-              <p className="text-zinc-200 truncate mt-0.5">
+              <p className="text-[var(--dia-fg)] truncate mt-0.5">
                 {audioExplainer.turns[activeTurnIdx].text}
               </p>
             </div>

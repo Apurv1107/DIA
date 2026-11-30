@@ -5,9 +5,11 @@ export const dynamic = 'force-dynamic'
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
+import { MotionCard } from '@/components/MotionCard'
 import { get, post } from '@/lib/api'
 import { Problem, CatalogProblem } from '@/types'
 import { useRouter } from 'next/navigation'
+import { Globe, PlusCircle, Search } from 'lucide-react'
 
 interface IngestURLResponse {
   platform: string
@@ -26,12 +28,10 @@ interface IngestURLResponse {
 }
 
 export default function NewProblemPage() {
-  // URL Import state
   const [importUrl, setImportUrl] = useState('')
   const [fetchingUrl, setFetchingUrl] = useState(false)
   const [fetchMessage, setFetchMessage] = useState('')
 
-  // Live Multi-Platform Catalog Browser state
   const [showCatalog, setShowCatalog] = useState(false)
   const [catalogPlatform, setCatalogPlatform] = useState('all')
   const [catalogDiff, setCatalogDiff] = useState('all')
@@ -39,7 +39,6 @@ export default function NewProblemPage() {
   const [catalogItems, setCatalogItems] = useState<CatalogProblem[]>([])
   const [loadingCatalog, setLoadingCatalog] = useState(false)
 
-  // Problem Form state
   const [title, setTitle] = useState('')
   const [platform, setPlatform] = useState('')
   const [problemUrl, setProblemUrl] = useState('')
@@ -164,13 +163,19 @@ export default function NewProblemPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen">
       <Navbar />
-      <div className="max-w-4xl mx-auto px-6 py-8">
+      <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">Import Problem</h1>
-            <p className="text-sm text-gray-600 mt-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-accent)] mb-1">
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Multi-Platform Ingestion</span>
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight text-[var(--dia-fg)]">
+              Import Problem
+            </h1>
+            <p className="text-sm text-[var(--dia-muted)] mt-1">
               Connect via API to <strong>LeetCode</strong>, <strong>Codeforces</strong>, <strong>CodeChef</strong>, or <strong>GeeksforGeeks</strong> — or browse live platform questions below.
             </p>
           </div>
@@ -179,9 +184,9 @@ export default function NewProblemPage() {
               type="button"
               variant="outline"
               onClick={() => setShowCatalog((v) => !v)}
-              className="border-blue-300 text-blue-700 bg-white hover:bg-blue-50"
             >
-              {showCatalog ? 'Hide Question Browser' : 'Browse Live Questions'}
+              <Globe className="w-3.5 h-3.5" />
+              <span>{showCatalog ? 'Hide Question Browser' : 'Browse Live Questions'}</span>
             </Button>
             <Button variant="outline" href="/problems">
               Cancel
@@ -190,16 +195,16 @@ export default function NewProblemPage() {
         </div>
 
         {/* One-Click 4-Platform URL Import */}
-        <div className="bg-blue-50/70 p-5 rounded-lg border border-blue-200 mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <label className="text-sm font-semibold text-blue-900">
+        <MotionCard className="p-5 rounded-2xl mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <label className="text-sm font-bold text-[var(--dia-fg)]">
               Quick Import from Platform URL
             </label>
-            <div className="flex gap-1.5 text-[11px] font-semibold">
-              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900">LeetCode</span>
-              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900">Codeforces</span>
-              <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-900">CodeChef</span>
-              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">GFG</span>
+            <div className="flex flex-wrap gap-1.5 text-[11px] font-mono font-semibold">
+              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">LeetCode</span>
+              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400">Codeforces</span>
+              <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-400">CodeChef</span>
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">GFG</span>
             </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-3">
@@ -209,7 +214,7 @@ export default function NewProblemPage() {
               value={importUrl}
               onChange={(e) => setImportUrl(e.target.value)}
               placeholder="Paste LeetCode, Codeforces, CodeChef, or GeeksforGeeks problem URL..."
-              className="flex-1 px-3 py-2 bg-white border border-blue-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
+              className="flex-1 px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)] text-sm"
             />
             <Button
               type="button"
@@ -221,15 +226,15 @@ export default function NewProblemPage() {
             </Button>
           </div>
           {fetchMessage && (
-            <p className="mt-2 text-xs font-medium text-green-700">{fetchMessage}</p>
+            <p className="mt-2 text-xs font-medium text-emerald-400">{fetchMessage}</p>
           )}
-        </div>
+        </MotionCard>
 
         {/* Live 4-Platform Question Catalog Browser */}
         {showCatalog && (
-          <div className="bg-white p-5 rounded-lg border border-gray-200 shadow-sm mb-6 space-y-4">
+          <MotionCard className="p-5 rounded-2xl mb-6 space-y-4">
             <div className="flex flex-col md:flex-row justify-between md:items-center gap-3">
-              <h2 className="text-base font-bold text-gray-900">
+              <h2 className="text-base font-bold text-[var(--dia-fg)]">
                 Live Multi-Platform Question Explorer
               </h2>
               <div className="flex flex-wrap gap-2">
@@ -238,10 +243,10 @@ export default function NewProblemPage() {
                     key={plat}
                     type="button"
                     onClick={() => setCatalogPlatform(plat)}
-                    className={`px-2.5 py-1 rounded text-xs font-semibold uppercase transition-colors ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-mono font-semibold uppercase transition-colors ${
                       catalogPlatform === plat
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
+                        : 'bg-[var(--dia-sub)] text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
                     }`}
                   >
                     {plat}
@@ -262,12 +267,12 @@ export default function NewProblemPage() {
                   }
                 }}
                 placeholder="Search by title, topic tag (dp, graph, greedy), or company (Amazon, Google)..."
-                className="flex-1 px-3 py-1.5 border border-gray-300 rounded-md text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 px-3 py-1.5 border border-[var(--dia-border)] rounded-lg text-sm outline-none focus:border-[var(--dia-accent)]"
               />
               <select
                 value={catalogDiff}
                 onChange={(e) => setCatalogDiff(e.target.value)}
-                className="px-3 py-1.5 border border-gray-300 rounded-md text-sm outline-none"
+                className="px-3 py-1.5 border border-[var(--dia-border)] rounded-lg text-sm outline-none"
               >
                 <option value="all">All Difficulties</option>
                 <option value="easy">Easy</option>
@@ -275,16 +280,17 @@ export default function NewProblemPage() {
                 <option value="hard">Hard</option>
               </select>
               <Button type="button" variant="outline" size="sm" onClick={loadCatalog}>
-                Search
+                <Search className="w-3.5 h-3.5" />
+                <span>Search</span>
               </Button>
             </div>
 
             {loadingCatalog ? (
               <div className="flex justify-center py-8">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--dia-accent)]" />
               </div>
             ) : catalogItems.length === 0 ? (
-              <p className="text-center text-sm text-gray-500 py-6">
+              <p className="text-center text-sm text-[var(--dia-muted)] py-6">
                 No matching questions found. Try broadening your filter.
               </p>
             ) : (
@@ -292,40 +298,40 @@ export default function NewProblemPage() {
                 {catalogItems.map((item, idx) => (
                   <div
                     key={`${item.platform}-${item.problem_identifier}-${idx}`}
-                    className="p-3.5 rounded-lg border border-gray-200 hover:border-blue-300 bg-gray-50/70 flex flex-col justify-between gap-2"
+                    className="p-3.5 rounded-xl border border-[var(--dia-border-subtle)] hover:border-[var(--dia-accent)] bg-[var(--dia-sub)] flex flex-col justify-between gap-2"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-900">
+                        <span className="text-[11px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-[var(--dia-surface-solid)] text-[var(--dia-accent)] border border-[var(--dia-border)]">
                           {item.platform}
                         </span>
                         <div className="flex items-center gap-1.5">
                           {item.rating && (
-                            <span className="text-[11px] text-gray-600 font-mono">
+                            <span className="text-[11px] text-[var(--dia-muted)] font-mono">
                               ★ {item.rating}
                             </span>
                           )}
                           <span
-                            className={`text-[11px] px-2 py-0.5 rounded font-semibold capitalize ${
+                            className={`text-[11px] px-2 py-0.5 rounded font-mono font-semibold capitalize ${
                               item.difficulty === 'easy'
-                                ? 'bg-green-100 text-green-700'
+                                ? 'bg-emerald-500/15 text-emerald-400'
                                 : item.difficulty === 'medium'
-                                ? 'bg-yellow-100 text-yellow-700'
-                                : 'bg-red-100 text-red-700'
+                                  ? 'bg-amber-500/15 text-amber-400'
+                                  : 'bg-rose-500/15 text-rose-400'
                             }`}
                           >
                             {item.difficulty}
                           </span>
                         </div>
                       </div>
-                      <p className="text-sm font-semibold text-gray-900 line-clamp-1">
+                      <p className="text-sm font-semibold text-[var(--dia-fg)] line-clamp-1">
                         {item.title}
                       </p>
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {item.company_tags?.slice(0, 3).map((ct, ci) => (
                           <span
                             key={`c-${ci}`}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-medium"
+                            className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--dia-accent)]/15 text-[var(--dia-accent)] font-medium"
                           >
                             {ct}
                           </span>
@@ -333,7 +339,7 @@ export default function NewProblemPage() {
                         {item.tags?.slice(0, 3).map((t, ti) => (
                           <span
                             key={`t-${ti}`}
-                            className="text-[10px] px-1.5 py-0.5 rounded bg-gray-200 text-gray-700"
+                            className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--dia-surface-solid)] text-[var(--dia-muted)]"
                           >
                             {t}
                           </span>
@@ -356,108 +362,113 @@ export default function NewProblemPage() {
                 ))}
               </div>
             )}
-          </div>
+          </MotionCard>
         )}
 
         {/* Problem Details Form */}
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 space-y-4"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
-              <input
-                type="text"
-                name="title"
+        <MotionCard className="p-6 rounded-2xl">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  name="title"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g., Two Sum"
+                  className="w-full px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                  Platform
+                </label>
+                <input
+                  type="text"
+                  name="platform"
+                  value={platform}
+                  onChange={(e) => setPlatform(e.target.value)}
+                  placeholder="leetcode, codeforces, codechef, or gfg"
+                  className="w-full px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                  Difficulty
+                </label>
+                <select
+                  name="difficulty"
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value)}
+                  className="w-full px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)]"
+                >
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                Problem Statement / Description
+              </label>
+              <textarea
+                name="description"
                 required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Two Sum"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={8}
+                placeholder="Paste the full problem statement, input/output specification, and sample examples..."
+                className="w-full px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)] font-mono text-sm"
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Platform</label>
-              <input
-                type="text"
-                name="platform"
-                value={platform}
-                onChange={(e) => setPlatform(e.target.value)}
-                placeholder="leetcode, codeforces, codechef, or gfg"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                  Constraints <span className="text-[11px] font-normal">(optional)</span>
+                </label>
+                <textarea
+                  value={constraintsText}
+                  onChange={(e) => setConstraintsText(e.target.value)}
+                  rows={3}
+                  placeholder="2 <= nums.length <= 10^4&#10;-10^9 <= nums[i] <= 10^9"
+                  className="w-full px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)] font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                  Topic &amp; Company Tags <span className="text-[11px] font-normal">(comma-separated)</span>
+                </label>
+                <textarea
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                  rows={3}
+                  placeholder="Array, Hash Table, Amazon, Google"
+                  className="w-full px-3 py-2 border border-[var(--dia-border)] rounded-lg outline-none focus:border-[var(--dia-accent)] text-sm"
+                />
+              </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Difficulty</label>
-              <select
-                name="difficulty"
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-              >
-                <option value="easy">Easy</option>
-                <option value="medium">Medium</option>
-                <option value="hard">Hard</option>
-              </select>
-            </div>
-          </div>
+            {error && (
+              <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/35 text-rose-400 text-sm">
+                {error}
+              </div>
+            )}
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Problem Statement / Description
-            </label>
-            <textarea
-              name="description"
-              required
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={9}
-              placeholder="Paste the full problem statement, input/output specification, and sample examples..."
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none font-mono text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Constraints <span className="text-xs text-gray-400">(one per line, optional)</span>
-              </label>
-              <textarea
-                value={constraintsText}
-                onChange={(e) => setConstraintsText(e.target.value)}
-                rows={3}
-                placeholder="2 <= nums.length <= 10^4&#10;-10^9 <= nums[i] <= 10^9"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none font-mono text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Topic &amp; Company Tags <span className="text-xs text-gray-400">(comma-separated)</span>
-              </label>
-              <textarea
-                value={tagsText}
-                onChange={(e) => setTagsText(e.target.value)}
-                rows={3}
-                placeholder="Array, Hash Table, Amazon, Google"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm"
-              />
-            </div>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm">
-              {error}
-            </div>
-          )}
-
-          <Button type="submit" variant="primary" disabled={loading} className="w-full py-2.5">
-            {loading ? 'Saving Problem...' : 'Save Problem & Open Workspace'}
-          </Button>
-        </form>
+            <Button type="submit" variant="primary" disabled={loading} className="w-full py-2.5">
+              {loading ? 'Saving Problem...' : 'Save Problem & Open Workspace'}
+            </Button>
+          </form>
+        </MotionCard>
       </div>
     </div>
   )
