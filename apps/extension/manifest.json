@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "DIA Companion — 1-Click Account, Editor Submit & Official AC Sync",
-  "version": "4.0.0",
-  "description": "One-click account verification, 1-click Code Editor submission to judges, and automatic Accepted (AC) sync across LeetCode, Codeforces, CodeChef, and GeeksforGeeks.",
-  "permissions": ["storage", "cookies", "tabs"],
+  "version": "4.1.0",
+  "description": "One-click account verification, 1-click Local OS Kernel Native Messaging bridge, 1-click Code Editor submission to judges, and automatic Accepted (AC) sync across LeetCode, Codeforces, CodeChef, and GeeksforGeeks.",
+  "permissions": ["storage", "cookies", "tabs", "nativeMessaging"],
   "host_permissions": [
     "http://localhost:3001/*",
     "http://localhost:3000/*",
