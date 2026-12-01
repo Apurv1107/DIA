@@ -229,6 +229,7 @@ export type OneClickConnectResult =
 
 const LOOPBACK_URL = 'http://127.0.0.1:47821'
 export const KERNEL_TOKEN_STORAGE_KEY = 'dia_local_runner_token'
+export const KERNEL_DISCONNECTED_STORAGE_KEY = 'dia_kernel_disconnected'
 
 export function generatePairingToken(): string {
   const bytes = new Uint8Array(24)
@@ -430,6 +431,9 @@ function triggerKernelUri(uri: string): void {
 export async function connectLocalKernelOneClick(
   savedToken?: string
 ): Promise<OneClickConnectResult> {
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(KERNEL_DISCONNECTED_STORAGE_KEY)
+  }
   const ext = getExtensionInfo()
 
   // 1. Silent Extension Native Pipe first (zero ports, zero OS popups)
@@ -489,6 +493,38 @@ export async function connectLocalKernelOneClick(
     token: freshToken,
     extensionInstalled: ext.installed,
     extensionId: ext.extensionId,
+  }
+}
+
+export async function disconnectLocalKernel(
+  token?: string
+): Promise<{ stoppedDaemon: boolean }> {
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(KERNEL_DISCONNECTED_STORAGE_KEY, '1')
+    window.localStorage.removeItem(KERNEL_TOKEN_STORAGE_KEY)
+  }
+
+  if (!token || !token.trim()) {
+    return { stoppedDaemon: false }
+  }
+
+  const ctrl = new AbortController()
+  const timer = typeof window !== 'undefined' ? window.setTimeout(() => ctrl.abort(), 1000) : undefined
+  try {
+    const res = await fetch(`${LOOPBACK_URL}/shutdown`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-DIA-Runner-Token': token.trim(),
+      },
+      body: JSON.stringify({}),
+      signal: ctrl.signal,
+    })
+    return { stoppedDaemon: res.ok }
+  } catch {
+    return { stoppedDaemon: false }
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer)
   }
 }
 
