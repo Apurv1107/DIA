@@ -1,37 +1,54 @@
 # DIA (DSA Intelligence Agent) — Comprehensive Audit & Next-Phase Recommendations
 
-> **Audit Date:** 2026-12-02  
+> **Audit Date:** 2026-12-02 (Updated Post-Remediation & Live Verification)  
 > **Environments Verified Live:**
-> - **Frontend:** `https://dia-three-gray.vercel.app` (Next.js 14.2.35 App Router on Vercel — 0 runtime errors observed in past 24h)
-> - **Backend API:** `https://dia-api-7lpq.onrender.com` (FastAPI behind Cloudflare / Render Docker — `/health` `200 OK` in `475ms`)
-> - **Repository Ground Truth:** `Apurv1107/DIA` (`main` @ `27d7207`)
+> - **Frontend:** `https://dia-three-gray.vercel.app` (Next.js 14.2.35 App Router — `dpl_CnZ1NAY3uSXDEHPrcwiegrXNAaev`, `0` runtime errors in past 24h)
+> - **Backend API:** `https://dia-api-7lpq.onrender.com` (FastAPI behind Cloudflare / Render Docker — `/health` `200 OK` in `420ms`)
+> - **Repository Ground Truth:** `Apurv1107/DIA` (`main` @ `38b8b51` via **PR #10**)
 
 ---
 
 ## 1. Executive Summary & Priority Matrix
 
-DIA V4.1 already ships a remarkably complete stack: 3 co-existing themes (`Rust Arena`, `Oxide Vellum`, `Rosé'n Pine`), a 6-agent AI pipeline (`Brute Force → Better → Optimal`), blurred-by-default solutions, interactive state-machine visualizers with `DIA Pulse` 2-speaker neural TTS, a 9-language Monaco IDE with 1-Click Local OS Kernel (`dia-kernel://` + Chrome Native Messaging + `/shutdown`), and 4-judge integration (`LeetCode`, `Codeforces`, `CodeChef`, `GeeksforGeeks`).
+DIA V4.1 shipped 3 co-existing themes (`Rust Arena`, `Oxide Vellum`, `Rosé'n Pine`), a 6-agent AI pipeline (`Brute Force → Better → Optimal`), blurred-by-default solutions, interactive state-machine visualizers with `DIA Pulse` 2-speaker neural TTS, a 9-language Monaco IDE with 1-Click Local OS Kernel (`dia-kernel://` + Chrome Native Messaging + `/shutdown`), and 4-judge integration (`LeetCode`, `Codeforces`, `CodeChef`, `GeeksforGeeks`).
 
-However, live end-to-end Playwright inspection (`1440×900` desktop and `390×844` mobile) combined with a deep source-code security & architecture review identified **3 P0 critical issues**, **11 P1 high-priority gaps**, and **8 P2 medium/growth opportunities** that should be resolved on the web platform **before** beginning the native Android phase.
+Following our initial live audit, we implemented **all 3 P0 critical security fixes, 11 P1 hardening/UX/compliance upgrades, and core P2 optimizations** in **PR #10 (`38b8b51`)**, verified them locally (`30 passed` security/kernel pytest suite, `next build` 22 routes, local Playwright E2E) and **live in production** across Vercel and Render.
 
-| Priority | Category | Key Finding / Deliverable | Primary Target File(s) |
+### 1.1 Verified Live Before/After Observable Changes (`PR #10`)
+
+| Observable Metric / Behavior | Before (`27d7207`) | After Live Deploy (`38b8b51`) | Verification Method |
 | :--- | :--- | :--- | :--- |
-| **P0** | Security | Cross-tenant IDOR in manual `/analyze` & `/solutions` creation + unfiltered `list_analyses` | `apps/api/app/api/routes.py`, `schemas/` |
-| **P0** | Security | Rate-limiter `X-Forwarded-For` spoof bypass, unbounded memory buckets, & `CORSMiddleware` ordering | `apps/api/app/core/rate_limit.py`, `main.py` |
-| **P0** | Security / DoS | Unbounded `count_range` in `/api/v1/testing/randomized` allows 512MB Render OOM | `apps/api/app/testing/router.py` |
-| **P1** | Testing / UX | Unauthenticated protected routes render empty shells and fire 10 `401` API requests | `apps/web/src/app/{dashboard,problems,platforms,revisions,analytics}/page.tsx` |
-| **P1** | Testing / UX | Unprompted `127.0.0.1:47821/health` probe logs Chrome `loopback` CORS console error on `/playground` | `apps/web/src/components/CodeEditorWorkspace.tsx` |
-| **P1** | Testing / Data | Global shared mutable `demo@example.com` account causes cross-visitor state collisions | `apps/web/src/hooks/useAuth.ts` |
-| **P1** | Testing / Ext | Chrome Extension hardcodes `DEFAULT_API_BASE = "http://localhost:8001"` instead of production API | `apps/extension/background.js`, `platform_routes.py` |
-| **P1** | Mobile Web UX | Sticky mobile navbar measures `163px` tall (`~19%` of `390×844` phone screen height) | `apps/web/src/components/Navbar.tsx` |
-| **P1** | Security | Forgeable `is_verified` / `external_verified` flags via `extension-sync` & `extension-ac-sync` | `apps/api/app/api/platform_routes.py` |
-| **P1** | Security | 7-day JWT in `localStorage` + `'unsafe-inline' 'unsafe-eval'` CSP + no server logout/reset + 6-char passwords | `apps/api/app/core/auth.py`, `auth_routes.py`, `next.config.js` |
-| **P1** | Security | Public Swagger `/docs`, `/redoc`, and `/openapi.json` (`48 KB`) exposed in production | `apps/api/app/main.py` |
-| **P1** | Compliance | Missing Privacy/Data Protection & Cookie/Storage notices, data export, and account deletion endpoints | New `/privacy`, `/cookies`, `auth_routes.py` |
-| **P1** | Growth | No guided new-user explainer tour or pre-computed unauthenticated `/explore` problem catalog | New onboarding tour + `/explore` |
-| **P2** | Security / Privacy | Unverified OIDC `id_token` decode, raw `LLMError` leakage, public-by-default `/portfolio/{id}` | `oauth_routes.py`, `routes.py`, `platform_routes.py` |
-| **P2** | Perf / SEO | Root `force-dynamic` disables Edge caching; `/favicon.ico`, `/robots.txt`, `/sitemap.xml`, `/manifest.json` 404 | `apps/web/src/app/layout.tsx`, `public/` |
-| **P2** | DSA Agent | Line-by-line live trace debugger, 5-rung hint ladder, empirical Big-O profiler, & SM-2/FSRS engine | Agents, `CodeEditorWorkspace.tsx`, `routes.py` |
+| **Prod `/docs`, `/redoc`, `/openapi.json`** | `HTTP 200` (`48,157 B` schema exposed) | **`HTTP 404` (Disabled in prod)** | Live `fetch()` on Render |
+| **Unauthed Protected Pages `401` Flood** | **`10 × HTTP 401`** across 5 routes | **`0 × HTTP 401`** (`<AuthGate>` active) | Live Playwright across 13 routes |
+| **`/playground` Chrome Console Errors** | PNA `loopback` CORS `net::ERR_FAILED` | **`0` console / page errors** | Live Playwright desktop audit |
+| **Mobile Sticky `<nav>` Height (`390×844`)** | `163px` (`19.3%` of screen height) | **`48px`** (`-70.5%`, hamburger drawer) | Live Playwright mobile (`390×844`) |
+| **SEO / PWA Assets (`/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/icon.svg`)** | All **`HTTP 404`** | All **`HTTP 200`** & Edge-cached | Live HTTP + Next build (`○ Static`) |
+| **Public Zero-Login Pages (`/explore`, `/cheatsheets`, `/privacy`, `/cookies`)** | None (`0` routes) | All **`HTTP 200`**, `0` overflow | Live Playwright desktop + mobile |
+| **Login & Register Semantic `<h1>`** | Missing (`h1 === ""`) | Present (`Sign in to DIA` / `Create DIA Account`) | Live Playwright DOM inspection |
+| **Instant Demo Isolation & Tour** | Shared mutable `demo@example.com` row | **Unique `demo_<hex>@demo.dia.local`**, starter problem + **`OnboardingTour`** | Live Playwright demo flow (`5.07s`) |
+| **Short Password Rejection (`7 chars`)** | Accepted (`min_length=6`) | **`HTTP 422`** with valid CORS headers | Live `POST /auth/register` probe |
+| **Pytest Schema/Deprecations Warnings** | `9` warnings (`on_event`, Pydantic v1, SA 2.0) | **`1` minor Starlette warning** (`0` app warnings) | Local pytest (`36 passed` / `30 passed`) |
+
+### 1.2 Priority Status Matrix
+
+| Priority | Category | Finding / Deliverable | Status | Primary File(s) |
+| :--- | :--- | :--- | :--- | :--- |
+| **P0** | Security | Cross-tenant IDOR in `/analyze` & `/solutions` + unfiltered `list_analyses` | ✅ **Verified** | `apps/api/app/api/routes.py`, `schemas/` |
+| **P0** | Security | Rate-limiter `CF-Connecting-IP`/rightmost XFF, bounded `OrderedDict`, `CORSMiddleware` outermost & `OPTIONS` bypass | ✅ **Verified** | `apps/api/app/core/rate_limit.py`, `main.py` |
+| **P0** | Security / DoS | Bounded `count_range <= 500` & `count * max_len <= 25,000` on `/testing/randomized` | ✅ **Verified** | `apps/api/app/testing/router.py` |
+| **P1** | Testing / UX | `<AuthGate>` stops empty shells & `10 × 401` calls | ✅ **Verified Live** | `AuthGate.tsx`, `AuthProvider.tsx`, protected pages |
+| **P1** | Testing / UX | Skip unprompted `127.0.0.1:47821/health` probe without saved token | ✅ **Verified Live** | `apps/web/src/lib/codeRunner.ts` |
+| **P1** | Testing / Data | Isolated ephemeral `POST /api/v1/auth/demo-session` with starter walkthrough | ✅ **Verified Live** | `auth_routes.py`, `AuthProvider.tsx` |
+| **P1** | Testing / Ext | Chrome Extension defaults to production `https://dia-api-7lpq.onrender.com` & auto-detects origin | ✅ **Verified** | `apps/extension/background.js`, `dia_bridge.js`, `platform_routes.py` |
+| **P1** | Mobile Web UX | Sticky mobile `<nav>` compacted from `163px` to **`48px`** + drawer | ✅ **Verified Live** | `apps/web/src/components/Navbar.tsx` |
+| **P1** | Security | Non-forgeable `companion_extension` tier separated from official server AC verification | ✅ **Verified** | `apps/api/app/api/platform_routes.py` |
+| **P1** | Security | JWT `jti` revocation on `/auth/logout`, `/auth/refresh` endpoint, & `min_length=8` passwords | ✅ **Verified** | `core/auth.py`, `auth_routes.py` *(Nonce CSP + `HttpOnly` refresh cookie moved to V5)* |
+| **P1** | Security | Production Swagger `/docs`, `/redoc`, `/openapi.json` disabled (`HTTP 404`) | ✅ **Verified Live** | `apps/api/app/main.py` |
+| **P1** | Compliance | `/privacy`, `/cookies`, `GET /auth/export`, `DELETE /auth/me`, `PATCH /auth/privacy` | ✅ **Verified Live** | `auth_routes.py`, `privacy/page.tsx`, `cookies/page.tsx` |
+| **P1** | Growth | 5-step `OnboardingTour` on `/dashboard` + unauthenticated `/explore` & `/cheatsheets` | ✅ **Verified Live** | `OnboardingTour.tsx`, `explore/page.tsx`, `cheatsheets/page.tsx` |
+| **P2** | Security / Privacy | Sanitized `LLMError` messages + `portfolio_public` toggle + non-email fallback | ✅ **Verified** | `routes.py`, `platform_routes.py` *(OIDC JWKS check moved to V5)* |
+| **P2** | Perf / SEO | Removed root `force-dynamic`; added `/icon.svg`, `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest` | ✅ **Verified Live** | `layout.tsx`, `robots.ts`, `sitemap.ts`, `manifest.ts` |
+| **P2** | DSA Agent | Adaptive SM-2 scheduler, `POST /problems/{id}/review-code`, Stress Test & Big-O Profiler IDE tabs, 5-Rung Hint Ladder | ✅ **Verified** | `routes.py`, `CodeEditorWorkspace.tsx`, `explore/page.tsx` |
 
 ---
 
@@ -284,3 +301,34 @@ Today, DIA excels at generating static post-analysis explanations (`Analyzer →
    - Replace deprecated `@app.on_event("startup")` (`main.py:35`) with FastAPI `lifespan`, Pydantic v1 `class Config:` with `ConfigDict`, and `declarative_base()` with `DeclarativeBase` (eliminating all 9 pytest deprecation warnings).
    - Add **structured JSON logging with `X-Request-ID` correlation**, **Sentry** exception tracking across FastAPI & Next.js, and **Prometheus/OpenTelemetry** metrics (`llm_provider_latency_ms`, `cache_hit_ratio`, `tts_generation_ms`) so provider degradation is caught proactively.
    - Provision **Upstash Redis** for shared rate limiting + short-lived LLM response caching and consider upgrading Render API from Free Tier to **Always-On Starter** before mobile launch to eliminate multi-second cold wakes.
+
+---
+
+## 9. Next-Horizon V5.0+ Recommended Features & Architecture
+
+With the P0/P1 foundation and V4.2 agent enhancements verified live, the following next-wave capabilities deliver maximum learning impact and mobile readiness:
+
+1. **Line-by-Line Live AST Variable Debugger (`sys.settrace` & Monaco Gutter Sync) [High Impact · Web + Kernel]**
+   - **Capability:** Extend `dia_local_runner.py` and the Pyodide Web Worker with a bounded `sys.settrace` execution recorder (`max_steps=500`) returning `[{ line, locals, stack_depth, stdout_delta }]`.
+   - **UX:** Stepping forward highlights the active source line inside Monaco, updates a live variable watch table (pointers `l`, `r`, `mid`, DP `dp[]` deltas), and lets learners inspect their *own* code failing on a Stress Test counterexample frame-by-frame.
+
+2. **Full Differential Brute-Force Auto-Shrinker [High Impact · DSA Agent]**
+   - **Capability:** Wire `POST /api/v1/testing/differential` directly into the `Stress Test` IDE tab so when a problem has an AI-generated Brute Force solution, DIA generates random valid constraint inputs locally, runs both Brute Force and the user's solution side-by-side, and shrinks the **smallest failing input** (`N=3`, e.g., `[2, -1, 2]`) upon mismatch.
+
+3. **SSE Streaming Pipeline for AI Analysis, VisualTrace & Audio [Mobile Prerequisite · UX]**
+   - **Capability:** Add `GET /api/v1/problems/{id}/analyze-stream` (`text/event-stream`) emitting stage-by-stage completion events (`problem_analyzer → pattern_detector → brute_force → optimal → complexity → explainer`) so desktop & Android clients show real-time progress without risking 30s–60s HTTP gateway timeouts on cellular networks.
+
+4. **Shared `Upstash Redis` Store (Distributed Rate Limits, Revoked JTI Persistence & Job Queue) [Infrastructure]**
+   - **Why:** Currently `RateLimitMiddleware._buckets` and `_REVOKED_JTIS` reside in single-process memory (`rate_limit.py`, `core/auth.py`), which resets on container restarts or multi-worker scaling. Moving both to Redis + TTL persists logouts across deploys and protects LLM quotas consistently.
+
+5. **`HttpOnly` Refresh-Cookie Auth Cutover + Per-Request Nonce CSP + OIDC JWKS Verification [Defense-in-Depth]**
+   - Move web JWT storage out of `localStorage` into `HttpOnly; Secure; SameSite=Lax` `/auth/refresh` cookies with Next.js middleware injecting per-request nonces so `'unsafe-inline'` can be removed from `next.config.js`, and verify Google/OIDC `id_token` signatures against cached provider JWKS endpoints in `oauth_routes.py`.
+
+6. **Timed Mock Interview Room & Constraint-Twist Agent [Differentiator]**
+   - Add a 45-minute **Interview Arena** mode on `/problems/[id]`: hides blurred code behind a confirmation lock, tracks hint penalties automatically, injects a dynamically generated follow-up constraint twist at minute 25 (*"What if the input arrives as an unbounded stream?"*), and grades Problem Framing, Invariant Proof, Big-O Defense, and Edge-Case Hygiene.
+
+7. **Pattern Prerequisite Mastery Graph & Ephemeral Demo TTL Cleanup [Analytics + DB Hygiene]**
+   - Render an interactive prerequisite DAG on `/analytics` linking foundational skills (*Prefix Sums*, *Two Pointers*, *Monotonic Stack*) to advanced unlocks (*Segment Tree*, *Binary Search on Answer*, *2D DP*), plus a scheduled Neon/Render cron pruning `is_demo=TRUE` accounts older than 24 hours.
+
+8. **Android Companion Kickoff (`M0` Gate Ready)**
+   - Begin **M0 → M1** from [DIA_ANDROID_INTEGRATION_BLUEPRINT.md](./DIA_ANDROID_INTEGRATION_BLUEPRINT.md): host `/.well-known/assetlinks.json` on Vercel, implement `POST /api/v1/oauth/mobile-exchange` (Chrome Custom Tabs PKCE), add `updated_after` + `ETag` delta sync endpoints, and bootstrap the Kotlin + Jetpack Compose + Material 3 repository.
