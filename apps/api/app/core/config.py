@@ -1,10 +1,11 @@
 from functools import lru_cache
 from typing import List
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
     DATABASE_URL: str = ""
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
@@ -40,10 +41,6 @@ class Settings(BaseSettings):
     LINKEDIN_CLIENT_SECRET: str = ""
     CODEFORCES_CLIENT_ID: str = ""
     CODEFORCES_CLIENT_SECRET: str = ""
-
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
 
     @property
     def cors_origins_list(self) -> List[str]:

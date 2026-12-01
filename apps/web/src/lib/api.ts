@@ -55,27 +55,51 @@ export async function apiRequest(
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  try {
-    const res = await fetch(`${API_URL}${path}`, {
-      ...options,
-      headers,
-    })
+  const method = (options.method || 'GET').toUpperCase()
+  const maxAttempts = method === 'GET' ? 2 : 1
+  let lastNetworkErr = false
 
-    if (
-      res.status === 401 &&
-      !path.includes('/auth/login') &&
-      !path.includes('/auth/register') &&
-      typeof window !== 'undefined'
-    ) {
-      localStorage.removeItem('dia_token')
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const res = await fetch(`${API_URL}${path}`, {
+        ...options,
+        headers,
+      })
+
+      if (
+        (res.status === 502 || res.status === 503 || res.status === 504) &&
+        attempt < maxAttempts - 1
+      ) {
+        await new Promise((r) => setTimeout(r, 1200))
+        continue
+      }
+
+      if (
+        res.status === 401 &&
+        !path.includes('/auth/login') &&
+        !path.includes('/auth/register') &&
+        !path.includes('/auth/demo-session') &&
+        typeof window !== 'undefined'
+      ) {
+        localStorage.removeItem('dia_token')
+      }
+
+      return res
+    } catch {
+      lastNetworkErr = true
+      if (attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, 1200))
+        continue
+      }
     }
+  }
 
-    return res
-  } catch {
+  if (lastNetworkErr) {
     throw new Error(
-      `Unable to reach DIA API at ${API_URL}. Ensure the backend server is running.`
+      `DIA API at ${API_URL} is waking up or unreachable. Wait a few seconds and retry.`
     )
   }
+  throw new Error(`Unable to reach DIA API at ${API_URL}.`)
 }
 
 export async function get<T>(path: string): Promise<T> {

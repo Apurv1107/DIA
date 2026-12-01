@@ -1,10 +1,10 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { Inter, JetBrains_Mono } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/ThemeProvider'
+import { AuthProvider } from '@/components/AuthProvider'
 import { InteractiveDpBackground } from '@/components/InteractiveDpBackground'
-
-export const dynamic = 'force-dynamic'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -19,9 +19,21 @@ const jetbrainsMono = JetBrains_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'DIA — DSA Intelligence Agent',
+  metadataBase: new URL('https://dia-three-gray.vercel.app'),
+  title: {
+    default: 'DIA — DSA Intelligence Agent',
+    template: '%s | DIA — DSA Intelligence Agent',
+  },
   description:
-    'Master Brute Force → Better → Optimal DSA thinking with interactive simulations, user-kernel multi-language code editor, neural TTS, and verified judge sync.',
+    'Master Brute Force → Better → Optimal DSA thinking with interactive state-machine simulations, user-kernel multi-language code editor, neural TTS, and verified judge sync.',
+  openGraph: {
+    title: 'DIA — DSA Intelligence Agent',
+    description:
+      'Train Brute Force → Better → Optimal intuition with interactive visualizers, 9-language Local OS Kernel IDE, and 4-judge verification.',
+    url: 'https://dia-three-gray.vercel.app',
+    siteName: 'DIA Arena',
+    type: 'website',
+  },
 }
 
 const PRE_PAINT_THEME_SCRIPT = `
@@ -48,10 +60,38 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT }} />
       </head>
-      <body className={`${inter.className} antialiased relative min-h-screen selection:bg-[var(--dia-accent)]/30`}>
+      <body className={`${inter.className} antialiased relative min-h-screen flex flex-col selection:bg-[var(--dia-accent)]/30`}>
         <ThemeProvider>
-          <InteractiveDpBackground />
-          <div className="relative z-10 min-h-screen">{children}</div>
+          <AuthProvider>
+            <InteractiveDpBackground />
+            <div className="relative z-10 min-h-screen flex flex-col flex-1">
+              <div className="flex-1">{children}</div>
+              <footer className="border-t border-[var(--dia-border-subtle)] bg-[var(--dia-surface)]/80 px-4 sm:px-6 lg:px-8 py-4 text-xs text-[var(--dia-muted)]">
+                <div className="w-full max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-3">
+                  <div className="font-mono">
+                    DIA // DSA Intelligence Agent · Brute Force → Optimal Study Studio
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 font-mono">
+                    <Link href="/explore" className="hover:text-[var(--dia-fg)]">
+                      Explore Guides
+                    </Link>
+                    <Link href="/playground" className="hover:text-[var(--dia-fg)]">
+                      Code Editor
+                    </Link>
+                    <Link href="/cheatsheets" className="hover:text-[var(--dia-fg)]">
+                      Cheat Sheets
+                    </Link>
+                    <Link href="/privacy" className="hover:text-[var(--dia-fg)]">
+                      Privacy &amp; Data
+                    </Link>
+                    <Link href="/cookies" className="hover:text-[var(--dia-fg)]">
+                      Cookies &amp; Storage
+                    </Link>
+                  </div>
+                </div>
+              </footer>
+            </div>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

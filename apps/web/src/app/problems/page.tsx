@@ -7,6 +7,7 @@ import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
+import { AuthGate } from '@/components/AuthGate'
 import { Problem } from '@/types'
 import { Compass, Eye, PlusCircle, Sparkles } from 'lucide-react'
 
@@ -22,6 +23,17 @@ function getDifficultyPillStyle(difficulty?: string | null) {
 }
 
 export default function ProblemsPage() {
+  return (
+    <AuthGate
+      title="Sign in to view your Problem Explorer"
+      description="Browse your personal DSA workspace, or visit our free no-sign-in Pattern Explorer."
+    >
+      <ProblemsContent />
+    </AuthGate>
+  )
+}
+
+function ProblemsContent() {
   const [problems, setProblems] = useState<Problem[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')

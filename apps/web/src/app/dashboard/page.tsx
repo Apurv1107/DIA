@@ -8,10 +8,23 @@ import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { AuthGate } from '@/components/AuthGate'
+import { OnboardingTour } from '@/components/OnboardingTour'
 import { Problem, LearningRecord } from '@/types'
 import { Award, CheckCircle2, Compass, LayoutDashboard, PlusCircle } from 'lucide-react'
 
 export default function Dashboard() {
+  return (
+    <AuthGate
+      title="Sign in to open your DSA Command Center"
+      description="Track imported LeetCode/Codeforces problems, unlock AI Brute Force → Optimal breakdowns, and schedule SM-2 spaced revisions."
+    >
+      <DashboardContent />
+    </AuthGate>
+  )
+}
+
+function DashboardContent() {
   const { user } = useAuth()
   const [stats, setStats] = useState({
     totalProblems: 0,
@@ -80,6 +93,8 @@ export default function Dashboard() {
             </Button>
           </div>
         </div>
+
+        <OnboardingTour />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <MotionCard className="p-6">

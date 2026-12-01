@@ -710,6 +710,7 @@ export default function ProblemDetailPage() {
             {workspaceMode === 'practice' && (
               <CodeEditorWorkspace
                 storageKey={`problem-${problemId}`}
+                problemId={problemId}
                 problemPlatform={problem.platform}
                 problemUrl={problem.problem_url}
                 externalCode={editorInjectCode}

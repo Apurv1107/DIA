@@ -87,6 +87,10 @@ export interface User {
   id: string
   email: string | null
   full_name: string | null
+  portfolio_public?: boolean
+  allow_cloud_compiler?: boolean
+  onboarding_completed_at?: string | null
+  is_demo?: boolean
 }
 
 export interface AnalysisResult {

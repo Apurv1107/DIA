@@ -1,7 +1,7 @@
 """API routes for advanced testing: boundary, randomized, differential."""
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, HTTPException, status, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from app.api.deps import DbSession, CurrentUser
 from app.testing.generator import (
     BoundaryGenerator,
@@ -26,6 +26,22 @@ class RandomizedRequest(BaseModel):
     max_val: int = Field(default=1000, ge=-10**9, le=10**9)
     count_range: List[int] = Field(default=[1, 100], min_length=2, max_length=2)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
+
+    @field_validator("count_range")
+    @classmethod
+    def validate_count_range_bounds(cls, v: List[int]) -> List[int]:
+        lo, hi = v[0], v[1]
+        if lo < 1 or hi > 500 or lo > hi:
+            raise ValueError("count_range elements must satisfy 1 <= min <= max <= 500")
+        return v
+
+    @model_validator(mode="after")
+    def validate_total_work_bounds(self) -> "RandomizedRequest":
+        if self.min_val > self.max_val:
+            raise ValueError("min_val must be <= max_val")
+        if self.count * self.count_range[1] > 25_000:
+            raise ValueError("Total generated elements (count * max_len) cannot exceed 25,000")
+        return self
 
 
 class TestSuiteRequest(BaseModel):

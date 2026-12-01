@@ -8,6 +8,7 @@ import { useDiaTheme } from './ThemeProvider'
 import {
   buildJudgeSubmitUrl,
   CodeRunResult,
+  ComplexityBenchmarkResult,
   connectLocalKernelOneClick,
   disconnectLocalKernel,
   EditorLanguage,
@@ -15,20 +16,27 @@ import {
   KERNEL_TOKEN_STORAGE_KEY,
   KernelConnectionMode,
   probeAnyLocalKernel,
+  profileEmpiricalComplexity,
+  runBoundaryStressSuite,
   runCodeLocally,
+  StressCaseItem,
   SUPPORTED_LANGUAGES,
 } from '@/lib/codeRunner'
+import { post } from '@/lib/api'
 import {
+  Activity,
   Check,
   Code2,
   Copy,
   Cpu,
   ExternalLink,
+  FlaskConical,
   Plug,
   PlugZap,
   Play,
   RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Unplug,
@@ -144,6 +152,7 @@ function registerCustomMonacoConfig(monaco: any) {
 
 export function CodeEditorWorkspace({
   storageKey = 'global-playground',
+  problemId,
   problemPlatform,
   problemUrl,
   externalCode,
@@ -151,6 +160,7 @@ export function CodeEditorWorkspace({
   onAfterJudgeSubmit,
 }: {
   storageKey?: string
+  problemId?: string
   problemPlatform?: string | null
   problemUrl?: string | null
   externalCode?: string | null
@@ -165,7 +175,19 @@ export function CodeEditorWorkspace({
   const [stdin, setStdin] = useState<string>('')
   const [running, setRunning] = useState(false)
   const [runResult, setRunResult] = useState<CodeRunResult | null>(null)
-  const [activeConsoleTab, setActiveConsoleTab] = useState<'output' | 'stdin' | 'kernel'>('output')
+  const [activeConsoleTab, setActiveConsoleTab] = useState<'output' | 'stdin' | 'stress' | 'profiler' | 'kernel'>('output')
+  const [stressResults, setStressResults] = useState<StressCaseItem[] | null>(null)
+  const [stressBusy, setStressBusy] = useState(false)
+  const [profileResult, setProfileResult] = useState<ComplexityBenchmarkResult | null>(null)
+  const [profileBusy, setProfileBusy] = useState(false)
+  const [reviewResult, setReviewResult] = useState<{
+    estimated_complexity: string
+    tle_risk: string
+    warnings: string[]
+    optimization_tips: string[]
+    review_mode: string
+  } | null>(null)
+  const [reviewBusy, setReviewBusy] = useState(false)
   const [editorHeight, setEditorHeight] = useState<number>(340)
   const [copied, setCopied] = useState(false)
   const [showPlainTextarea, setShowPlainTextarea] = useState(false)
@@ -481,6 +503,33 @@ export function CodeEditorWorkspace({
             </Button>
           )}
 
+          {problemId && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="review-code-btn"
+              disabled={reviewBusy}
+              onClick={async () => {
+                setReviewBusy(true)
+                setActiveConsoleTab('profiler')
+                try {
+                  const rev = await post<any>(`/api/v1/problems/${problemId}/review-code`, {
+                    language,
+                    source_code: code,
+                  })
+                  setReviewResult(rev)
+                } catch {
+                  // Ignore gracefully if offline
+                } finally {
+                  setReviewBusy(false)
+                }
+              }}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--dia-accent)]" />
+              <span>{reviewBusy ? 'Reviewing...' : 'AI Review'}</span>
+            </Button>
+          )}
+
           <Button
             variant="primary"
             size="sm"
@@ -563,11 +612,13 @@ export function CodeEditorWorkspace({
       {/* Console / Stdin / Kernel Companion Drawer */}
       <div className="p-4 bg-[var(--dia-surface-solid)] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--dia-border-subtle)] pb-2">
-          <div className="flex items-center gap-1.5 text-xs font-mono">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
             {(
               [
                 { id: 'output', label: 'Console Output' },
                 { id: 'stdin', label: 'Custom Stdin' },
+                { id: 'stress', label: 'Stress Test' },
+                { id: 'profiler', label: 'Big-O Profiler' },
                 { id: 'kernel', label: 'User OS Kernel Bridge' },
               ] as const
             ).map((tab) => (
@@ -649,6 +700,140 @@ export function CodeEditorWorkspace({
             placeholder="Provide custom standard input lines here (fed to sys.stdin / readStdin() / cin)..."
             className="w-full p-3 rounded-xl border border-[var(--dia-border)] font-mono text-xs outline-none focus:border-[var(--dia-accent)]"
           />
+        )}
+
+        {activeConsoleTab === 'stress' && (
+          <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
+                <FlaskConical className="w-4 h-4 text-[var(--dia-accent)]" />
+                <span>Adversarial Boundary Suite (Empty, Negatives, Sorted, Duplicates)</span>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={stressBusy}
+                onClick={async () => {
+                  setStressBusy(true)
+                  try {
+                    const out = await runBoundaryStressSuite({
+                      language,
+                      sourceCode: code,
+                      localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
+                      allowCloudFallback,
+                      preferNativePipe: kernelMode === 'native-pipe',
+                    })
+                    setStressResults(out)
+                  } finally {
+                    setStressBusy(false)
+                  }
+                }}
+              >
+                <span>{stressBusy ? 'Stress Testing...' : 'Run 5 Edge Cases'}</span>
+              </Button>
+            </div>
+            {stressResults && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {stressResults.map((item) => (
+                  <div
+                    key={item.label}
+                    className="p-2.5 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)] font-mono space-y-1"
+                  >
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold text-[var(--dia-fg)]">{item.label}</span>
+                      <span
+                        className={
+                          item.status === 'success' ? 'text-[var(--dia-secondary)]' : 'text-rose-400'
+                        }
+                      >
+                        {item.status} · {item.runtimeMs}ms
+                      </span>
+                    </div>
+                    {item.stdout && <div className="text-[11px] text-[var(--dia-muted)] truncate">out: {item.stdout}</div>}
+                    {item.stderr && <div className="text-[11px] text-rose-400 truncate">err: {item.stderr}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeConsoleTab === 'profiler' && (
+          <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
+                <Activity className="w-4 h-4 text-[var(--dia-accent)]" />
+                <span>Empirical Big-O Scaling Profiler (N = 25 → 1,200)</span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={profileBusy}
+                onClick={async () => {
+                  setProfileBusy(true)
+                  try {
+                    const prof = await profileEmpiricalComplexity({
+                      language,
+                      sourceCode: code,
+                      localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
+                      allowCloudFallback: false,
+                      preferNativePipe: kernelMode === 'native-pipe',
+                    })
+                    setProfileResult(prof)
+                  } finally {
+                    setProfileBusy(false)
+                  }
+                }}
+              >
+                <span>{profileBusy ? 'Benchmarking...' : 'Measure Growth Curve'}</span>
+              </Button>
+            </div>
+
+            {profileResult && (
+              <div className="space-y-2 font-mono">
+                <div className="flex flex-wrap gap-3 text-[11px]">
+                  <span className="text-[var(--dia-secondary)] font-bold">
+                    Estimated: {profileResult.estimatedClass}
+                  </span>
+                  <span className="text-[var(--dia-muted)]">TLE Risk: {profileResult.tleRisk}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {profileResult.points.map((pt) => (
+                    <div
+                      key={pt.n}
+                      className="p-2 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)]"
+                    >
+                      <div className="text-[10px] text-[var(--dia-muted)]">N = {pt.n}</div>
+                      <div className="font-bold text-[var(--dia-fg)]">{pt.runtimeMs} ms</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {reviewResult && (
+              <div className="p-3 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] space-y-1.5">
+                <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px]">
+                  <span className="font-bold text-[var(--dia-accent)]">
+                    Code Quality &amp; Bottleneck Review ({reviewResult.review_mode})
+                  </span>
+                  <span className="text-[var(--dia-secondary)]">
+                    {reviewResult.estimated_complexity} · TLE Risk: {reviewResult.tle_risk}
+                  </span>
+                </div>
+                <ul className="list-disc list-inside text-[var(--dia-fg)] space-y-0.5">
+                  {reviewResult.warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                  {reviewResult.optimization_tips.map((t, i) => (
+                    <li key={`tip-${i}`} className="text-[var(--dia-muted)]">
+                      Tip: {t}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         )}
 
         {activeConsoleTab === 'kernel' && (() => {

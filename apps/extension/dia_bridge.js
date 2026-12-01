@@ -8,10 +8,15 @@
     new CustomEvent("dia-companion-ready", { detail: { extensionId: chrome.runtime.id } })
   );
 
-  // Keep extension's stored DIA JWT fresh whenever user logs into DIA
+  const apiBase =
+    window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "http://localhost:8001"
+      : "https://dia-api-7lpq.onrender.com";
+
+  // Keep extension's stored DIA JWT & target API fresh whenever user logs into DIA
   const existingToken = window.localStorage.getItem("dia_token");
   if (existingToken) {
-    chrome.runtime.sendMessage({ action: "saveDiaToken", diaToken: existingToken });
+    chrome.runtime.sendMessage({ action: "saveDiaToken", diaToken: existingToken, apiBase });
   }
 
   window.addEventListener("message", (event) => {
@@ -63,7 +68,7 @@
     if (event.data?.type === "DIA_ONE_CLICK_SYNC_REQUEST") {
       const diaToken = window.localStorage.getItem("dia_token");
       chrome.runtime.sendMessage(
-        { action: "detectAndSyncAll", diaToken },
+        { action: "detectAndSyncAll", diaToken, apiBase },
         (response) => {
           window.postMessage(
             {

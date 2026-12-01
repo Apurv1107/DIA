@@ -298,8 +298,8 @@ async def verify_problem_external_ac(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                "GeeksforGeeks does not expose a public per-problem submission feed API without browser login. "
-                "Use 'Submit on GFG' and log your solve in the Learning Tracker (Chrome Companion auto-sync planned in Phase D)."
+                "GeeksforGeeks does not expose a public per-problem submission API without browser login. "
+                "Install the DIA Companion Chrome Extension (`apps/extension`) for automatic AC detection, or log your solve in the Learning Tracker."
             ),
         )
 
@@ -404,7 +404,8 @@ async def sync_accounts_from_browser_extension(
             for k, v in live_prof.items()
             if k not in ("bio_text", "raw_html") and v is not None
         }
-        stored_meta["verified_via"] = "DIA 1-Click Browser Sync"
+        stored_meta["synced_via"] = "DIA 1-Click Browser Sync"
+        stored_meta["verification_tier"] = "companion_extension"
 
         existing = (
             db.query(PlatformConnection)
@@ -415,9 +416,11 @@ async def sync_accounts_from_browser_extension(
             .first()
         )
         if existing:
+            same_handle = existing.handle.lower() == handle.lower()
             existing.handle = live_prof.get("handle", handle)
-            existing.is_verified = True
-            existing.verified_at = existing.verified_at or now
+            if not same_handle:
+                existing.is_verified = False
+                existing.verified_at = None
             existing.last_synced_at = now
             existing.profile_metadata = stored_meta
             synced.append(existing)
@@ -426,16 +429,16 @@ async def sync_accounts_from_browser_extension(
                 user_id=current_user,
                 platform=plat,
                 handle=live_prof.get("handle", handle),
-                is_verified=True,
-                verification_token=f"EXT-{secrets.token_hex(3).upper()}",
+                is_verified=False,
+                verification_token=f"DIA-VERIFY-{secrets.token_hex(3).upper()}",
                 profile_metadata=stored_meta,
-                verified_at=now,
                 last_synced_at=now,
             )
             db.add(conn)
             synced.append(conn)
 
     db.commit()
+    auto_verify_coding_handles_via_socials(db, current_user)
     for c in synced:
         db.refresh(c)
     return [_serialize_conn(c) for c in synced]
@@ -481,11 +484,12 @@ def sync_ac_submission_from_browser_extension(
         db.flush()
 
     proof = {
-        "verified": True,
+        "verified": False,
+        "verification_tier": "companion_extension",
         "platform": plat,
-        "submission_id": payload.submission_id or f"{plat}-live-ac",
+        "submission_id": payload.submission_id or f"{plat}-companion-ac",
         "language": payload.language,
-        "verified_via": "DIA Browser Companion",
+        "reported_via": "DIA Browser Companion",
     }
 
     record = (
@@ -494,10 +498,10 @@ def sync_ac_submission_from_browser_extension(
         .first()
     )
     if record:
-        record.external_verified = True
-        record.external_submission_id = proof["submission_id"]
-        record.external_verified_at = now
-        record.external_metadata = proof
+        # Preserve official server-verified AC if already earned; otherwise record companion provenance only
+        if not record.external_verified:
+            record.external_submission_id = proof["submission_id"]
+            record.external_metadata = {**(record.external_metadata or {}), **proof}
         if record.status == "not_attempted":
             record.status = "solved_independently"
             record.independent_attempt = True
@@ -511,9 +515,8 @@ def sync_ac_submission_from_browser_extension(
             hint_count=0,
             confidence_rating=4,
             last_attempted_at=now,
-            external_verified=True,
+            external_verified=False,
             external_submission_id=proof["submission_id"],
-            external_verified_at=now,
             external_metadata=proof,
         )
         db.add(record)
@@ -533,6 +536,8 @@ def get_public_recruiter_portfolio(user_id: UUID, db: DbSession):
     profile = db.query(Profile).filter(Profile.id == user_id).first()
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio not found")
+    if not getattr(profile, "portfolio_public", True):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This portfolio is set to private.")
 
     connections = (
         db.query(PlatformConnection)
@@ -597,7 +602,7 @@ def get_public_recruiter_portfolio(user_id: UUID, db: DbSession):
         .all()
     )
 
-    display_name = profile.full_name or profile.email.split("@")[0]
+    display_name = profile.full_name or "DIA Learner"
 
     return {
         "user_id": str(profile.id),

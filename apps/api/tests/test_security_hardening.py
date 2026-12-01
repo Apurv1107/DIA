@@ -157,3 +157,113 @@ def test_oauth_callback_code_uses_fragment_delivery():
     token_branch = src.split("jwt_token = create_access_token")[-1]
     assert "/oauth/callback#{q}" in token_branch
     assert "/oauth/callback?{q}" not in token_branch
+
+
+def test_randomized_testing_blocks_oom_count_range():
+    RateLimitMiddleware.reset()
+    headers = _auth_headers()
+    r_big = client.post(
+        "/api/v1/testing/randomized",
+        json={"count": 10, "count_range": [1000000, 1000000]},
+        headers=headers,
+    )
+    assert r_big.status_code == 422
+
+    r_mul = client.post(
+        "/api/v1/testing/randomized",
+        json={"count": 200, "count_range": [1, 500]},
+        headers=headers,
+    )
+    assert r_mul.status_code == 422
+
+
+def test_rate_limiter_ignores_leftmost_xff_spoof_and_wraps_cors(monkeypatch):
+    monkeypatch.delenv("DIA_DISABLE_RATE_LIMIT", raising=False)
+    RateLimitMiddleware.reset()
+    try:
+        limit, _ = RateLimitMiddleware.GROUP_LIMITS["auth"]
+        # Spoofing changing leftmost IP while proxy-appended rightmost IP matches must still hit 429
+        for i in range(limit):
+            r = client.post(
+                "/api/v1/auth/login",
+                json={"email": "spoof@example.com", "password": "wrong"},
+                headers={
+                    "Origin": "http://localhost:3001",
+                    "X-Forwarded-For": f"203.0.113.{i}, 198.51.100.88",
+                },
+            )
+            assert r.status_code in (401, 422, 500, 503)
+
+        # OPTIONS preflight skips rate-limiting cleanly
+        opt = client.options(
+            "/api/v1/auth/login",
+            headers={
+                "Origin": "http://localhost:3001",
+                "Access-Control-Request-Method": "POST",
+                "X-Forwarded-For": "203.0.113.99, 198.51.100.88",
+            },
+        )
+        assert opt.status_code == 200
+
+        blocked = client.post(
+            "/api/v1/auth/login",
+            json={"email": "spoof@example.com", "password": "wrong"},
+            headers={
+                "Origin": "http://localhost:3001",
+                "X-Forwarded-For": "203.0.113.250, 198.51.100.88",
+            },
+        )
+        assert blocked.status_code == 429
+        # CORSMiddleware must be outermost so 429 carries ACAO header
+        assert blocked.headers.get("access-control-allow-origin") == "http://localhost:3001"
+    finally:
+        RateLimitMiddleware.reset()
+
+
+def test_auth_logout_revokes_jwt_jti():
+    from app.core.auth import verify_token
+
+    tok = create_access_token({"sub": "00000000-0000-0000-0000-000000000002", "email": "rev@example.com"})
+    assert verify_token(tok) is not None
+
+    RateLimitMiddleware.reset()
+    res = client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {tok}"})
+    assert res.status_code == 200
+    assert verify_token(tok) is None
+
+
+def test_register_rejects_short_password_under_8_chars():
+    RateLimitMiddleware.reset()
+    with _override_db_none():
+        res = client.post(
+            "/api/v1/auth/register",
+            json={"email": "shortpw@example.com", "password": "1234567"},
+        )
+    assert res.status_code == 422
+
+
+def test_cross_tenant_idor_analysis_and_solution_bind_path_id():
+    import inspect
+    from app.api import routes
+
+    src_ana = inspect.getsource(routes.create_analysis)
+    src_sol = inspect.getsource(routes.create_solution)
+    src_list = inspect.getsource(routes.list_analyses)
+    assert 'payload["problem_id"] = problem_id' in src_ana
+    assert 'payload["problem_id"] = problem_id' in src_sol
+    assert "ProblemAnalysis.user_id == current_user" in src_list
+
+
+def test_sm2_adaptive_scheduler_progression():
+    from datetime import datetime, timezone
+    from app.api.routes import compute_sm2_schedule
+
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    _, s1 = compute_sm2_schedule("solved_independently", 5, None, now)
+    assert s1["interval_days"] == 1 and s1["repetitions"] == 1
+    _, s2 = compute_sm2_schedule("solved_independently", 5, s1, now)
+    assert s2["interval_days"] == 6 and s2["repetitions"] == 2
+    _, s3 = compute_sm2_schedule("solved_independently", 5, s2, now)
+    assert s3["interval_days"] >= 14 and s3["repetitions"] == 3
+    _, reset = compute_sm2_schedule("needs_revision", 2, s3, now)
+    assert reset["interval_days"] == 1 and reset["repetitions"] == 0

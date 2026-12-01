@@ -8,6 +8,7 @@ import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get, post, del } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { AuthGate } from '@/components/AuthGate'
 import { PlatformConnection } from '@/types'
 import { Award, CheckCircle2, ExternalLink, Link2, ShieldCheck, Zap } from 'lucide-react'
 
@@ -86,6 +87,17 @@ function openCenteredPopup(url: string, title: string) {
 }
 
 export default function PlatformsPage() {
+  return (
+    <AuthGate
+      title="Sign in to connect Coding Platforms"
+      description="Link Google, GitHub, Codeforces, LeetCode, CodeChef, and GFG handles to verify official Accepted solves."
+    >
+      <PlatformsContent />
+    </AuthGate>
+  )
+}
+
+function PlatformsContent() {
   const { user } = useAuth()
 
   const [connections, setConnections] = useState<Record<string, PlatformConnection>>({})
