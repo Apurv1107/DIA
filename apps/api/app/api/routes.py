@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from pydantic import BaseModel
@@ -193,8 +193,10 @@ def create_analysis(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    payload = analysis_in.model_dump()
+    payload["problem_id"] = problem_id
     db_analysis = ProblemAnalysis(
-        **analysis_in.model_dump(),
+        **payload,
         user_id=current_user,
     )
     db.add(db_analysis)
@@ -220,7 +222,7 @@ def list_analyses(
 
     return (
         db.query(ProblemAnalysis)
-        .filter(ProblemAnalysis.problem_id == problem_id)
+        .filter(ProblemAnalysis.problem_id == problem_id, ProblemAnalysis.user_id == current_user)
         .order_by(ProblemAnalysis.created_at.desc())
         .all()
     )
@@ -265,10 +267,10 @@ async def analyze_problem_full(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except LLMError as e:
         logger = logging.getLogger(__name__)
-        logger.warning("LLM provider failure during analysis: %s", e)
+        logger.warning("LLM provider failure during analysis (%s): %s", e.provider, e)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI provider unavailable ({e.provider}): {str(e)}",
+            detail="AI analysis provider is temporarily unavailable. Please retry in a few seconds.",
         )
     except Exception:
         logger = logging.getLogger(__name__)
@@ -313,9 +315,10 @@ async def visualize_problem_algorithm(
             force_refresh=payload.force,
         )
     except LLMError as e:
+        logging.getLogger(__name__).warning("Visual simulation LLM failure (%s): %s", e.provider, e)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI simulation unavailable ({e.provider}): {str(e)}",
+            detail="AI visual simulation provider is temporarily unavailable. Please retry.",
         )
     except Exception:
         logger = logging.getLogger(__name__)
@@ -354,9 +357,10 @@ async def generate_problem_audio_explainer(
             force_refresh=force,
         )
     except LLMError as e:
+        logging.getLogger(__name__).warning("Audio explainer LLM failure (%s): %s", e.provider, e)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Audio explainer unavailable ({e.provider}): {str(e)}",
+            detail="Audio explainer provider is temporarily unavailable. Please retry.",
         )
     except Exception:
         logger = logging.getLogger(__name__)
@@ -386,8 +390,10 @@ def create_solution(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    payload = solution_in.model_dump()
+    payload["problem_id"] = problem_id
     db_solution = Solution(
-        **solution_in.model_dump(),
+        **payload,
         user_id=current_user,
     )
     db.add(db_solution)
@@ -564,22 +570,149 @@ def get_progress_analytics(
 
 
 # ============================================
-# Learning Records & Revisions
+# User Code Quality & Bottleneck Review Agent
 # ============================================
 
-def _compute_next_revision(status_val: str, confidence: Optional[int], now: datetime) -> Optional[datetime]:
-    """Compute spaced-repetition next_revision_at when not explicitly provided."""
+class CodeReviewRequest(BaseModel):
+    language: str = "python"
+    source_code: str
+    notes: Optional[str] = None
+
+
+def _static_code_review(language: str, source_code: str, problem_title: str) -> Dict[str, Any]:
+    """Deterministic static complexity & bug-risk analyzer (instant offline/CI fallback)."""
+    lines = source_code.splitlines()
+    warnings: List[str] = []
+    tips: List[str] = []
+
+    nested_loops = 0
+    for ln in lines:
+        stripped = ln.strip()
+        if any(stripped.startswith(k) for k in ("for ", "for(", "while ", "while(")):
+            indent = len(ln) - len(ln.lstrip())
+            if indent >= 4:
+                nested_loops += 1
+
+    if nested_loops > 0:
+        warnings.append(f"Detected {nested_loops} nested loop header(s) — verify worst-case time complexity against N <= 10^5 constraints (TLE risk if O(N^2)).")
+    if language.lower() in ("cpp", "c++", "java") and "int " in source_code and "long long" not in source_code and "long " not in source_code:
+        warnings.append("Using 32-bit `int` only — consider `long long` / `long` for prefix sums, products, or distances > 2e9.")
+    if language.lower() == "python" and "def " in source_code and source_code.count("(") > 3 and "setrecursionlimit" not in source_code and "while " not in source_code:
+        tips.append("If this uses DFS/recursion on trees or graphs up to 10^5 nodes, remember `sys.setrecursionlimit(200000)` or switch to an explicit stack.")
+    if ".sort(" in source_code or "sorted(" in source_code or "std::sort" in source_code:
+        tips.append("Sorting dominates complexity at O(N log N) — ask whether a Hash Map, Bucket, or Two Pointers invariant achieves O(N).")
+    if not warnings:
+        warnings.append("No obvious nested-loop or 32-bit overflow patterns detected in quick static scan.")
+    if not tips:
+        tips.append("Test empty inputs, single-element arrays, negative numbers, and maximum constraint sizes in the Stress Test tab.")
+
+    est_complexity = "O(N^2) candidate" if nested_loops > 0 else ("O(N log N) candidate" if ("sort(" in source_code or "heapq" in source_code) else "O(N) / O(1) candidate")
+    return {
+        "problem_title": problem_title,
+        "language": language,
+        "estimated_complexity": est_complexity,
+        "tle_risk": "Medium/High" if nested_loops > 0 else "Low",
+        "warnings": warnings,
+        "optimization_tips": tips,
+        "line_count": len(lines),
+        "review_mode": "static-analyzer",
+    }
+
+
+@router.post("/problems/{problem_id}/review-code", response_model=Dict[str, Any])
+async def review_user_code(
+    problem_id: UUID,
+    payload: CodeReviewRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+):
+    """Review the learner's own solution for complexity, TLE/MLE risk, edge cases, and bottleneck refactors."""
+    if not payload.source_code.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="source_code cannot be empty")
+    if len(payload.source_code.encode("utf-8")) > 65536:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="source_code exceeds 64KB limit")
+
+    problem = (
+        db.query(Problem)
+        .filter(Problem.id == problem_id, Problem.user_id == current_user)
+        .first()
+    )
+    if not problem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
+
+    review = _static_code_review(payload.language, payload.source_code, problem.title)
+    if _provider_manager is not None:
+        try:
+            prompt = (
+                f"Review this {payload.language} solution for '{problem.title}'. "
+                "Return compact JSON with keys: estimated_complexity (str), tle_risk (str), "
+                "warnings (list[str] max 3), optimization_tips (list[str] max 3). "
+                f"Code:\n{payload.source_code[:4000]}"
+            )
+            llm_res = await _provider_manager.generate(prompt)
+            import json as _json
+            from app.agents.json_utils import strip_llm_wrappers
+            parsed = _json.loads(strip_llm_wrappers(llm_res.content))
+            if isinstance(parsed, dict) and isinstance(parsed.get("warnings"), list):
+                review.update({
+                    "estimated_complexity": str(parsed.get("estimated_complexity", review["estimated_complexity"])),
+                    "tle_risk": str(parsed.get("tle_risk", review["tle_risk"])),
+                    "warnings": [str(x) for x in parsed.get("warnings", [])[:4]],
+                    "optimization_tips": [str(x) for x in parsed.get("optimization_tips", [])[:4]],
+                    "review_mode": f"ai-agent ({llm_res.provider})",
+                })
+        except Exception:
+            pass
+    return review
+
+
+# ============================================
+# Learning Records & Revisions (Adaptive SM-2)
+# ============================================
+
+def compute_sm2_schedule(
+    status_val: str,
+    confidence: Optional[int],
+    prev_sm2: Optional[Dict[str, Any]],
+    now: datetime,
+) -> Tuple[Optional[datetime], Dict[str, Any]]:
+    """Adaptive SM-2 spaced-repetition scheduler tracking ease_factor, repetitions, and interval_days."""
     if status_val == "not_attempted":
-        return None
-    if status_val == "needs_revision" or (confidence is not None and confidence <= 2):
-        return now + timedelta(days=1)
-    if status_val == "solved_with_hints" or confidence == 3:
-        return now + timedelta(days=3)
-    if confidence == 4:
-        return now + timedelta(days=7)
-    if status_val == "solved_independently" and confidence == 5:
-        return now + timedelta(days=14)
-    return now + timedelta(days=5)
+        return None, {"ease_factor": 2.5, "repetitions": 0, "interval_days": 0}
+
+    meta = dict(prev_sm2 or {})
+    ef = float(meta.get("ease_factor", 2.5))
+    reps = int(meta.get("repetitions", 0))
+    interval = int(meta.get("interval_days", 0))
+
+    # Map confidence (1..5) + status onto SM-2 quality score q in [1..5]
+    q = confidence if confidence is not None else (2 if status_val == "needs_revision" else 4)
+    if status_val == "needs_revision":
+        q = min(q, 2)
+
+    if q < 3:
+        reps = 0
+        interval = 1
+    else:
+        if reps == 0:
+            interval = 1
+        elif reps == 1:
+            interval = 3 if q == 3 else 6
+        else:
+            interval = max(1, round(interval * ef))
+        reps += 1
+
+    ef = max(1.3, round(ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)), 2))
+    return now + timedelta(days=interval), {
+        "ease_factor": ef,
+        "repetitions": reps,
+        "interval_days": interval,
+    }
+
+
+def _compute_next_revision(status_val: str, confidence: Optional[int], now: datetime) -> Optional[datetime]:
+    next_dt, _ = compute_sm2_schedule(status_val, confidence, None, now)
+    return next_dt
 
 
 @router.post("/learning-records", response_model=LearningRecordResponse, status_code=status.HTTP_201_CREATED)
@@ -603,27 +736,30 @@ def create_learning_record(
         payload["independent_attempt"] = True
     if not payload.get("last_attempted_at") and payload.get("status") != "not_attempted":
         payload["last_attempted_at"] = now
-    if not payload.get("next_revision_at"):
-        payload["next_revision_at"] = _compute_next_revision(
-            payload.get("status", "not_attempted"),
-            payload.get("confidence_rating"),
-            now,
-        )
-
-    # Upsert: unique constraint on (user_id, problem_id)
     existing = (
         db.query(LearningRecord)
         .filter(LearningRecord.user_id == current_user, LearningRecord.problem_id == record_in.problem_id)
         .first()
     )
+    prev_sm2 = (existing.external_metadata or {}).get("sm2") if existing else None
+    computed_next, sm2_state = compute_sm2_schedule(
+        payload.get("status", "not_attempted"),
+        payload.get("confidence_rating"),
+        prev_sm2,
+        now,
+    )
+    if not payload.get("next_revision_at"):
+        payload["next_revision_at"] = computed_next
+
     if existing:
         for field, value in payload.items():
             setattr(existing, field, value)
+        existing.external_metadata = {**(existing.external_metadata or {}), "sm2": sm2_state}
         db.commit()
         db.refresh(existing)
         return existing
 
-    db_record = LearningRecord(**payload, user_id=current_user)
+    db_record = LearningRecord(**payload, user_id=current_user, external_metadata={"sm2": sm2_state})
     db.add(db_record)
     db.commit()
     db.refresh(db_record)

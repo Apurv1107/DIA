@@ -7,6 +7,7 @@ import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get, post } from '@/lib/api'
+import { AuthGate } from '@/components/AuthGate'
 import Link from 'next/link'
 import { CheckCircle2, RotateCcw } from 'lucide-react'
 
@@ -26,6 +27,17 @@ interface RevisionItem {
 }
 
 export default function RevisionsPage() {
+  return (
+    <AuthGate
+      title="Sign in to open your Spaced-Repetition Queue"
+      description="Review scheduled DSA problems powered by adaptive SM-2 retention intervals."
+    >
+      <RevisionsContent />
+    </AuthGate>
+  )
+}
+
+function RevisionsContent() {
   const [items, setItems] = useState<RevisionItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')

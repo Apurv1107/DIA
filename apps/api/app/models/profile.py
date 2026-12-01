@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Text, DateTime, func
+from sqlalchemy import Boolean, Column, Text, DateTime, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 import uuid
@@ -14,6 +14,10 @@ class Profile(Base):
     password_hash = Column(Text, nullable=False)
     full_name = Column(Text, nullable=True)
     avatar_url = Column(Text, nullable=True)
+    portfolio_public = Column(Boolean, nullable=False, default=True, server_default="true")
+    allow_cloud_compiler = Column(Boolean, nullable=False, default=True, server_default="true")
+    onboarding_completed_at = Column(DateTime(timezone=True), nullable=True)
+    is_demo = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

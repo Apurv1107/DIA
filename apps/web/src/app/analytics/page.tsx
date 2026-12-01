@@ -7,9 +7,21 @@ import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
+import { AuthGate } from '@/components/AuthGate'
 import { BarChart3, ArrowLeft } from 'lucide-react'
 
 export default function AnalyticsPage() {
+  return (
+    <AuthGate
+      title="Sign in to view your Mastery Analytics"
+      description="Analyze your independent solve rate, pattern coverage, and spaced-repetition telemetry."
+    >
+      <AnalyticsContent />
+    </AuthGate>
+  )
+}
+
+function AnalyticsContent() {
   const [overview, setOverview] = useState<any>(null)
   const [patterns, setPatterns] = useState<any>(null)
   const [progress, setProgress] = useState<any[]>([])

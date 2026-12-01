@@ -1,8 +1,17 @@
 // DIA Companion — Background Service Worker (Manifest V3)
 // Detects active signed-in usernames on LeetCode, Codeforces, CodeChef, and GeeksforGeeks
-// and syncs them + official Accepted (AC) submissions directly to DIA (:8001).
+// and syncs them + official Accepted (AC) submissions to the active DIA API origin.
 
-const DEFAULT_API_BASE = "http://localhost:8001";
+const DEFAULT_API_BASE = "https://dia-api-7lpq.onrender.com";
+
+async function resolveApiBase(explicitBase) {
+  if (explicitBase && /^https?:\/\/(127\.0\.0\.1|localhost|dia-api-7lpq\.onrender\.com)/i.test(explicitBase)) {
+    return explicitBase.replace(/\/$/, "");
+  }
+  const stored = await chrome.storage.local.get(["diaApiBase"]);
+  if (stored?.diaApiBase) return String(stored.diaApiBase).replace(/\/$/, "");
+  return DEFAULT_API_BASE;
+}
 const NATIVE_HOST_NAME = "com.dia.kernel";
 
 function callNativeKernel(payload) {
@@ -134,7 +143,9 @@ async function detectAllSignedInAccounts() {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.action === "saveDiaToken" && message.diaToken) {
-    chrome.storage.local.set({ diaToken: message.diaToken }, () => {
+    const update = { diaToken: message.diaToken };
+    if (message.apiBase) update.diaApiBase = message.apiBase;
+    chrome.storage.local.set(update, () => {
       sendResponse({ ok: true });
     });
     return true;
@@ -178,7 +189,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           });
           return;
         }
-        await chrome.storage.local.set({ diaToken: token });
+        const apiBase = await resolveApiBase(message.apiBase);
+        await chrome.storage.local.set({ diaToken: token, diaApiBase: apiBase });
 
         const detected = await detectAllSignedInAccounts();
         if (detected.length === 0) {
@@ -191,7 +203,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           return;
         }
 
-        const apiRes = await fetch(`${DEFAULT_API_BASE}/api/v1/platforms/extension-sync`, {
+        const apiRes = await fetch(`${apiBase}/api/v1/platforms/extension-sync`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -252,7 +264,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           sendResponse({ ok: false, error: "No DIA token stored" });
           return;
         }
-        const apiRes = await fetch(`${DEFAULT_API_BASE}/api/v1/platforms/extension-ac-sync`, {
+        const apiBase = await resolveApiBase();
+        const apiRes = await fetch(`${apiBase}/api/v1/platforms/extension-ac-sync`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

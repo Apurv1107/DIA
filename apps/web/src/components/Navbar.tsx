@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
@@ -7,15 +8,19 @@ import { useDiaTheme } from './ThemeProvider'
 import { Button } from './Button'
 import {
   BarChart3,
+  BookOpen,
   Code2,
   Compass,
   Flame,
   LayoutDashboard,
   Link2,
   LogOut,
+  Menu,
   RotateCcw,
+  Shield,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react'
 
 export function Navbar() {
@@ -23,29 +28,34 @@ export function Navbar() {
   const { theme, toggleTheme, setTheme } = useDiaTheme()
   const pathname = usePathname()
   const router = useRouter()
+  const [mobileOpen, setMobileOpen] = useState(false)
 
   const authedNavItems = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/problems', label: 'Problems', icon: Compass },
     { href: '/playground', label: 'Code Editor', icon: Code2 },
+    { href: '/explore', label: 'Explore', icon: Sparkles },
+    { href: '/cheatsheets', label: 'Cheat Sheets', icon: BookOpen },
     { href: '/platforms', label: 'Platforms', icon: Link2 },
     { href: '/revisions', label: 'Revisions', icon: RotateCcw },
     { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   ]
 
   const publicNavItems = [
+    { href: '/explore', label: 'Explore', icon: Sparkles },
     { href: '/playground', label: 'Code Editor', icon: Code2 },
+    { href: '/cheatsheets', label: 'Cheat Sheets', icon: BookOpen },
   ]
 
   const navItems = user ? authedNavItems : publicNavItems
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-[var(--dia-border)] bg-[var(--dia-surface)] px-4 sm:px-6 lg:px-8 py-2.5">
-      <div className="w-full max-w-[1800px] mx-auto flex flex-wrap justify-between items-center gap-3">
-        <div className="flex items-center gap-4 sm:gap-6">
+    <nav className="sticky top-0 z-50 border-b border-[var(--dia-border)] bg-[var(--dia-surface)] px-3 sm:px-6 lg:px-8 py-2">
+      <div className="w-full max-w-[1800px] mx-auto flex justify-between items-center gap-2">
+        <div className="flex items-center gap-4 lg:gap-5">
           <Link
             href="/"
-            className="flex items-center gap-2 font-bold tracking-tight text-lg text-[var(--dia-fg)]"
+            className="flex items-center gap-2 font-bold tracking-tight text-base sm:text-lg text-[var(--dia-fg)] shrink-0"
           >
             <span className="px-2 py-0.5 rounded-md bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] font-mono text-xs font-bold">
               DIA
@@ -55,7 +65,7 @@ export function Navbar() {
             </span>
           </Link>
 
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden md:flex items-center gap-1 flex-wrap">
             {navItems.map((item) => {
               const active = pathname === item.href || pathname?.startsWith(`${item.href}/`)
               const Icon = item.icon
@@ -63,7 +73,7 @@ export function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold transition-colors ${
                     active
                       ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] shadow-sm'
                       : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)] hover:bg-[var(--dia-sub)]'
@@ -77,38 +87,33 @@ export function Navbar() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* 3-Theme Switcher: Rust Arena (Dark) · Oxide Vellum (Light) · Rosé'n Pine (Pink & Black) */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* 3-Theme Switcher */}
           <div
             role="group"
             aria-label="Theme Switcher"
-            className="inline-flex items-center gap-1 p-0.5 rounded-lg border border-[var(--dia-border)] bg-[var(--dia-sub)]"
+            className="inline-flex items-center gap-0.5 sm:gap-1 p-0.5 rounded-lg border border-[var(--dia-border)] bg-[var(--dia-sub)]"
           >
             <button
               type="button"
               data-testid="theme-toggle"
               onClick={toggleTheme}
               title="Toggle between Rust Arena (Dark) and Oxide Vellum (Light)"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-all ${
                 theme === 'arena' || theme === 'vellum'
                   ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
                   : 'text-[var(--dia-muted)] hover:text-[var(--dia-fg)]'
               }`}
             >
-              {theme === 'arena' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>Vellum Light</span>
-                </>
-              ) : theme === 'vellum' ? (
+              {theme === 'vellum' ? (
                 <>
                   <Flame className="w-3.5 h-3.5" />
-                  <span>Rust Arena</span>
+                  <span className="hidden sm:inline">Rust Arena</span>
                 </>
               ) : (
                 <>
                   <Sun className="w-3.5 h-3.5" />
-                  <span>Vellum Light</span>
+                  <span className="hidden sm:inline">Vellum Light</span>
                 </>
               )}
             </button>
@@ -118,26 +123,108 @@ export function Navbar() {
               data-testid="theme-rose-pine"
               onClick={() => setTheme('rose-pine')}
               title="Switch to Rosé'n Pine (Pink & Black)"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold transition-all ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-all ${
                 theme === 'rose-pine'
                   ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] shadow-sm'
                   : 'text-[var(--dia-muted)] hover:text-[#ff6ba9]'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Rosé&apos;n Pine</span>
+              <span>Rosé</span>
+              <span className="hidden sm:inline">&apos;n Pine</span>
             </button>
           </div>
 
-          {user ? (
-            <>
-              <span className="hidden lg:inline text-xs font-mono text-[var(--dia-muted)] px-1">
-                {user.full_name || user.email}
-              </span>
+          <div className="hidden md:flex items-center gap-2">
+            {user ? (
+              <>
+                <Link
+                  href="/privacy"
+                  title="Privacy & Data Controls"
+                  className="p-1.5 rounded-lg text-[var(--dia-muted)] hover:text-[var(--dia-fg)] hover:bg-[var(--dia-sub)]"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                </Link>
+                <span className="hidden xl:inline text-xs font-mono text-[var(--dia-muted)] px-1">
+                  {user.full_name || user.email}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    await signOut()
+                    router.push('/login')
+                  }}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" href="/login">
+                  Sign In
+                </Button>
+                <Button variant="primary" size="sm" href="/register">
+                  Get Started
+                </Button>
+              </>
+            )}
+          </div>
+
+          {/* Mobile Drawer Trigger */}
+          <button
+            type="button"
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen((v) => !v)}
+            className="md:hidden p-1.5 rounded-lg border border-[var(--dia-border)] bg-[var(--dia-sub)] text-[var(--dia-fg)]"
+          >
+            {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Mobile Drawer */}
+      {mobileOpen && (
+        <div className="md:hidden pt-3 pb-2 mt-2 border-t border-[var(--dia-border-subtle)] space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            {navItems.map((item) => {
+              const active = pathname === item.href || pathname?.startsWith(`${item.href}/`)
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-mono font-semibold ${
+                    active
+                      ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
+                      : 'text-[var(--dia-muted)] bg-[var(--dia-sub)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </Link>
+              )
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--dia-border-subtle)]">
+            <div className="flex items-center gap-3 text-xs font-mono text-[var(--dia-muted)]">
+              <Link href="/privacy" onClick={() => setMobileOpen(false)} className="hover:text-[var(--dia-fg)]">
+                Privacy
+              </Link>
+              <Link href="/cookies" onClick={() => setMobileOpen(false)} className="hover:text-[var(--dia-fg)]">
+                Cookies
+              </Link>
+            </div>
+            {user ? (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={async () => {
+                  setMobileOpen(false)
                   await signOut()
                   router.push('/login')
                 }}
@@ -145,41 +232,17 @@ export function Navbar() {
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
               </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="ghost" size="sm" href="/login">
-                Sign In
-              </Button>
-              <Button variant="primary" size="sm" href="/register">
-                Get Started
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Compact mobile nav bar so Code Editor & key routes remain 1-tap on phones */}
-      {navItems.length > 0 && (
-        <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pt-2 mt-2 border-t border-[var(--dia-border-subtle)]">
-          {navItems.map((item) => {
-            const active = pathname === item.href || pathname?.startsWith(`${item.href}/`)
-            const Icon = item.icon
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold whitespace-nowrap ${
-                  active
-                    ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
-                    : 'text-[var(--dia-muted)] bg-[var(--dia-sub)]'
-                }`}
-              >
-                <Icon className="w-3 h-3" />
-                <span>{item.label}</span>
-              </Link>
-            )
-          })}
+            ) : (
+              <div className="flex gap-2">
+                <Button variant="ghost" size="sm" href="/login" onClick={() => setMobileOpen(false)}>
+                  Sign In
+                </Button>
+                <Button variant="primary" size="sm" href="/register" onClick={() => setMobileOpen(false)}>
+                  Get Started
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </nav>

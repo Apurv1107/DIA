@@ -120,10 +120,10 @@ export default function LoginPage() {
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to DIA</span>
             </Link>
-            <h2 className="text-2xl font-bold mt-2 text-[var(--dia-fg)] inline-flex items-center justify-center gap-2 w-full">
+            <h1 className="text-2xl font-bold mt-2 text-[var(--dia-fg)] inline-flex items-center justify-center gap-2 w-full">
               <KeyRound className="w-5 h-5 text-[var(--dia-accent)]" />
               <span>Sign in to DIA</span>
-            </h2>
+            </h1>
             <p className="text-xs text-[var(--dia-muted)] mt-1">
               Continue with Google, GitHub, Codeforces, or your email
             </p>

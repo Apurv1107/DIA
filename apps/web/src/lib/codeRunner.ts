@@ -398,21 +398,24 @@ export async function probeAnyLocalKernel(savedToken?: string): Promise<KernelSt
     }
   }
 
-  const loopback = await probeLoopbackKernel(savedToken, 900)
-  if (loopback.reachable && loopback.paired) {
-    return {
-      connected: true,
-      mode: 'loopback',
-      toolchains: loopback.toolchains,
-      extensionInstalled: ext.installed,
-      extensionId: ext.extensionId,
+  // Only probe loopback automatically when user previously paired a token (avoids noisy Chrome PNA console errors)
+  if (savedToken && savedToken.trim()) {
+    const loopback = await probeLoopbackKernel(savedToken, 900)
+    if (loopback.reachable && loopback.paired) {
+      return {
+        connected: true,
+        mode: 'loopback',
+        toolchains: loopback.toolchains,
+        extensionInstalled: ext.installed,
+        extensionId: ext.extensionId,
+      }
     }
   }
 
   return {
     connected: false,
     mode: 'none',
-    toolchains: loopback.reachable ? loopback.toolchains : [],
+    toolchains: [],
     extensionInstalled: ext.installed,
     extensionId: ext.extensionId,
   }
@@ -1010,4 +1013,107 @@ export function buildJudgeSubmitUrl(platform?: string | null, problemUrl?: strin
     }
   }
   return url || '#'
+}
+
+export interface StressCaseItem {
+  label: string
+  stdin: string
+  status: CodeRunResult['status']
+  runtimeMs: number
+  stdout: string
+  stderr: string
+}
+
+export interface ComplexityBenchmarkResult {
+  points: Array<{ n: number; runtimeMs: number; status: string }>
+  estimatedClass: string
+  tleRisk: string
+}
+
+const DEFAULT_EDGE_CASES: Array<{ label: string; stdin: string }> = [
+  { label: 'Empty input', stdin: '' },
+  { label: 'Single zero', stdin: '1\n0\n' },
+  { label: 'Negatives', stdin: '5\n-10 -3 -1 -7 -2\n' },
+  { label: 'Sorted ascending', stdin: '6\n1 2 3 4 5 6\n' },
+  { label: 'Reverse sorted / duplicates', stdin: '6\n9 9 5 5 1 1\n' },
+]
+
+export async function runBoundaryStressSuite({
+  language,
+  sourceCode,
+  localRunnerToken,
+  allowCloudFallback = true,
+  preferNativePipe = true,
+}: {
+  language: EditorLanguage
+  sourceCode: string
+  localRunnerToken?: string
+  allowCloudFallback?: boolean
+  preferNativePipe?: boolean
+}): Promise<StressCaseItem[]> {
+  const results: StressCaseItem[] = []
+  for (const tc of DEFAULT_EDGE_CASES) {
+    const res = await runCodeLocally({
+      language,
+      sourceCode,
+      stdin: tc.stdin,
+      localRunnerToken,
+      allowCloudFallback,
+      preferNativePipe,
+    })
+    results.push({
+      label: tc.label,
+      stdin: tc.stdin.replace(/\n/g, ' '),
+      status: res.status,
+      runtimeMs: res.runtimeMs,
+      stdout: res.stdout.slice(0, 120),
+      stderr: res.stderr.slice(0, 160),
+    })
+  }
+  return results
+}
+
+export async function profileEmpiricalComplexity({
+  language,
+  sourceCode,
+  localRunnerToken,
+  allowCloudFallback = false,
+  preferNativePipe = true,
+}: {
+  language: EditorLanguage
+  sourceCode: string
+  localRunnerToken?: string
+  allowCloudFallback?: boolean
+  preferNativePipe?: boolean
+}): Promise<ComplexityBenchmarkResult> {
+  const sizes = [25, 100, 400, 1200]
+  const points: Array<{ n: number; runtimeMs: number; status: string }> = []
+
+  for (const n of sizes) {
+    const arr = Array.from({ length: n }, (_, i) => ((i * 17) % 997) - 300).join(' ')
+    const stdin = `${n}\n${arr}\n`
+    const res = await runCodeLocally({
+      language,
+      sourceCode,
+      stdin,
+      localRunnerToken,
+      allowCloudFallback,
+      preferNativePipe,
+    })
+    points.push({ n, runtimeMs: res.runtimeMs, status: res.status })
+  }
+
+  const first = Math.max(1, points[0]?.runtimeMs || 1)
+  const last = Math.max(1, points[points.length - 1]?.runtimeMs || 1)
+  const ratio = last / first
+  let estimatedClass = 'O(1) / O(N) fast linear'
+  let tleRisk = 'Low'
+  if (points.some((p) => p.status === 'timeout')) {
+    estimatedClass = 'O(N^2+) / Timeout Risk'
+    tleRisk = 'High (TLE on small batch)'
+  } else if (ratio > 25 && last > 80) {
+    estimatedClass = 'Superlinear ~ O(N log N) or O(N^2)'
+    tleRisk = last > 300 ? 'Medium (check N <= 10^5)' : 'Low'
+  }
+  return { points, estimatedClass, tleRisk }
 }

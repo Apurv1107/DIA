@@ -1,9 +1,9 @@
-"""HTTP security headers & sliding-window rate-limiting ASGI middleware."""
+"""HTTP security headers & bounded sliding-window rate-limiting ASGI middleware."""
 
 import os
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from typing import Deque, Dict, Tuple
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -34,10 +34,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """In-memory per-IP sliding-window rate limiter across route groups."""
+    """In-memory bounded per-IP sliding-window rate limiter across route groups."""
 
+    MAX_TRACKED_KEYS = 10_000
     _lock = threading.Lock()
-    _buckets: Dict[Tuple[str, str], Deque[float]] = defaultdict(deque)
+    _buckets: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
 
     # (limit, window_seconds)
     GROUP_LIMITS: Dict[str, Tuple[int, int]] = {
@@ -56,9 +57,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _client_ip(request: Request) -> str:
+        # Prefer Cloudflare edge IP or proxy-appended rightmost IP (never leftmost spoofable XFF)
+        cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+        if cf_ip:
+            return cf_ip
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            return real_ip
         xff = request.headers.get("x-forwarded-for", "")
         if xff:
-            return xff.split(",")[0].strip()
+            parts = [p.strip() for p in xff.split(",") if p.strip()]
+            if parts:
+                return parts[-1]
         if request.client and request.client.host:
             return request.client.host
         return "127.0.0.1"
@@ -66,11 +76,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     @staticmethod
     def _classify_route(path: str) -> str:
         p = path.lower()
-        if p.startswith("/api/v1/auth/login") or p.startswith("/api/v1/auth/register"):
+        if p.startswith("/api/v1/auth/login") or p.startswith("/api/v1/auth/register") or p.startswith("/api/v1/auth/demo-session"):
             return "auth"
         if any(
             seg in p
-            for seg in ("/analyze", "/visualize", "/audio-explainer")
+            for seg in ("/analyze", "/visualize", "/audio-explainer", "/review-code")
         ):
             return "ai"
         if p.startswith("/api/v1/ingest"):
@@ -80,7 +90,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return "default"
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        if os.getenv("DIA_DISABLE_RATE_LIMIT") == "1" or request.url.path == "/health":
+        if (
+            os.getenv("DIA_DISABLE_RATE_LIMIT") == "1"
+            or request.method == "OPTIONS"
+            or request.url.path == "/health"
+        ):
             return await call_next(request)
 
         group = self._classify_route(request.url.path)
@@ -89,6 +103,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         now = time.monotonic()
 
         with self._lock:
+            if key in self._buckets:
+                self._buckets.move_to_end(key)
+            else:
+                if len(self._buckets) >= self.MAX_TRACKED_KEYS:
+                    self._buckets.popitem(last=False)
+                self._buckets[key] = deque()
+
             dq = self._buckets[key]
             cutoff = now - window
             while dq and dq[0] < cutoff:

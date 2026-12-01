@@ -1,40 +1,46 @@
 import logging
 import os
 import secrets
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from app.api.routes import router as api_router, init_orchestration
 from app.core.config import settings
 from app.core.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware
-from app.api.routes import router as api_router, init_orchestration
+from app.database.session import engine
 from app.execution.router import router as execution_router
 from app.ingestion.router import router as ingestion_router
-from app.testing.router import router as testing_router
 from app.providers.manager import ProviderManager
 from app.services.orchestration import OrchestrationService
+from app.testing.router import router as testing_router
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="DIA API", version="1.0.0")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept"],
-)
-app.add_middleware(RateLimitMiddleware)
-app.add_middleware(SecurityHeadersMiddleware)
+def _ensure_profile_privacy_columns() -> None:
+    """Idempotently add privacy, onboarding, and demo flags on existing databases."""
+    if engine is None:
+        return
+    ddl_statements = (
+        "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS portfolio_public BOOLEAN NOT NULL DEFAULT TRUE;",
+        "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS allow_cloud_compiler BOOLEAN NOT NULL DEFAULT TRUE;",
+        "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS onboarding_completed_at TIMESTAMPTZ NULL;",
+        "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;",
+    )
+    try:
+        with engine.begin() as conn:
+            for stmt in ddl_statements:
+                conn.execute(text(stmt))
+    except Exception as exc:
+        logger.warning("Non-fatal schema check skipped: %s", exc)
 
-app.include_router(api_router)
-app.include_router(execution_router)
-app.include_router(ingestion_router)
-app.include_router(testing_router)
 
-
-@app.on_event("startup")
-async def startup():
-    """Initialize AI providers, security checks, and orchestration service on startup."""
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    """Initialize AI providers, security checks, schema migrations, and orchestration service."""
     if settings.RENDER_EXTERNAL_URL and (
         settings.JWT_SECRET_KEY == "dia-secret-key-change-in-production"
         or len(settings.JWT_SECRET_KEY.strip()) < 24
@@ -44,9 +50,40 @@ async def startup():
         )
         settings.JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
 
+    _ensure_profile_privacy_columns()
     provider_manager = ProviderManager()
     orchestration = OrchestrationService(provider_manager)
     init_orchestration(provider_manager, orchestration)
+    yield
+
+
+_ensure_profile_privacy_columns()
+
+is_production = bool(settings.RENDER_EXTERNAL_URL.strip())
+app = FastAPI(
+    title="DIA API",
+    version="1.1.0",
+    docs_url=None if is_production else "/docs",
+    redoc_url=None if is_production else "/redoc",
+    openapi_url=None if is_production else "/openapi.json",
+    lifespan=lifespan,
+)
+
+# Register innermost first so CORSMiddleware is OUTERMOST and wraps 429/error responses cleanly
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+)
+
+app.include_router(api_router)
+app.include_router(execution_router)
+app.include_router(ingestion_router)
+app.include_router(testing_router)
 
 
 @app.get("/health")

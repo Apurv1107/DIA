@@ -59,8 +59,8 @@ export default function RegisterPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setFormError('')
-    if (password.length < 6) {
-      setFormError('Password must be at least 6 characters long.')
+    if (password.length < 8) {
+      setFormError('Password must be at least 8 characters long.')
       return
     }
     const { error: err } = await signUp(email, password, fullName || undefined)
@@ -109,10 +109,10 @@ export default function RegisterPage() {
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to DIA</span>
             </Link>
-            <h2 className="text-2xl font-bold mt-2 text-[var(--dia-fg)] inline-flex items-center justify-center gap-2 w-full">
+            <h1 className="text-2xl font-bold mt-2 text-[var(--dia-fg)] inline-flex items-center justify-center gap-2 w-full">
               <UserPlus className="w-5 h-5 text-[var(--dia-accent)]" />
               <span>Create DIA Account</span>
-            </h2>
+            </h1>
             <p className="text-xs text-[var(--dia-muted)] mt-1">
               Sign up in one click with Google, GitHub, or Codeforces
             </p>
@@ -172,12 +172,12 @@ export default function RegisterPage() {
             </div>
             <div>
               <label className="block text-xs font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                Password <span className="text-[11px] font-normal">(min 6 characters)</span>
+                Password <span className="text-[11px] font-normal">(min 8 characters)</span>
               </label>
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 maxLength={72}
                 autoComplete="new-password"
                 placeholder="••••••••"
