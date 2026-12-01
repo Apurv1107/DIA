@@ -172,6 +172,29 @@ function PlatformsContent() {
     if (document.documentElement.dataset.diaCompanion === 'installed') {
       setExtensionInstalled(true)
     }
+    const handleOAuthPopupData = (data: {
+      type?: string
+      error?: string | null
+      oauthConnected?: string | null
+      autoVerified?: number
+    }) => {
+      if (data?.type !== 'DIA_OAUTH_POPUP_COMPLETE') return
+      setBusyPlatform(null)
+      if (data.error) {
+        setHubBanner({ type: 'err', text: data.error })
+      } else if (data.oauthConnected) {
+        const cnt = data.autoVerified || 0
+        setHubBanner({
+          type: 'ok',
+          text:
+            cnt > 0
+              ? `✓ Connected ${String(data.oauthConnected).toUpperCase()} and verified ${cnt} coding profile(s)!`
+              : `✓ Connected ${String(data.oauthConnected).toUpperCase()}!`,
+        })
+        void loadAll()
+      }
+    }
+
     const onCompanionReady = () => setExtensionInstalled(true)
     const onWindowMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return
@@ -180,22 +203,7 @@ function PlatformsContent() {
         setExtensionInstalled(true)
       }
 
-      if (event.data?.type === 'DIA_OAUTH_POPUP_COMPLETE') {
-        setBusyPlatform(null)
-        if (event.data.error) {
-          setHubBanner({ type: 'err', text: event.data.error })
-        } else if (event.data.oauthConnected) {
-          const cnt = event.data.autoVerified || 0
-          setHubBanner({
-            type: 'ok',
-            text:
-              cnt > 0
-                ? `✓ Connected ${String(event.data.oauthConnected).toUpperCase()} and verified ${cnt} coding profile(s)!`
-                : `✓ Connected ${String(event.data.oauthConnected).toUpperCase()}!`,
-          })
-          loadAll()
-        }
-      }
+      handleOAuthPopupData(event.data || {})
 
       if (event.data?.type === 'DIA_ONE_CLICK_SYNC_RESULT') {
         setSyncingExtension(false)
@@ -220,9 +228,16 @@ function PlatformsContent() {
     window.addEventListener('message', onWindowMessage)
     window.postMessage({ type: 'DIA_PING_COMPANION' }, window.location.origin)
 
+    let bc: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel('dia_oauth_channel')
+      bc.onmessage = (event) => handleOAuthPopupData(event.data || {})
+    }
+
     return () => {
       window.removeEventListener('dia-companion-ready', onCompanionReady)
       window.removeEventListener('message', onWindowMessage)
+      bc?.close()
     }
   }, [])
 
@@ -237,7 +252,7 @@ function PlatformsContent() {
     setBusyPlatform(`oauth-${provider}`)
     try {
       const res = await get<{ auth_url: string }>(`/api/v1/oauth/${provider}/url?mode=connect`)
-      const popup = openCenteredPopup(res.auth_url, `Connect ${provider}`)
+      const popup = openCenteredPopup(res.auth_url, 'DIA_OAUTH_CONNECT_POPUP')
       if (!popup) {
         window.location.href = res.auth_url
       } else {

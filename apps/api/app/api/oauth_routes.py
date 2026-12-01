@@ -444,12 +444,12 @@ async def oauth_provider_callback(
 
     if error or not code or not state:
         msg = urlencode({"oauth_error": error or "Authorization cancelled"})
-        return RedirectResponse(url=f"{frontend}/platforms?{msg}")
+        return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
 
     state_payload = verify_token(state)
     if not state_payload or state_payload.get("purpose") != "oauth_state" or state_payload.get("provider") != prov:
         msg = urlencode({"oauth_error": "Invalid or expired OAuth state. Please try again."})
-        return RedirectResponse(url=f"{frontend}/platforms?{msg}")
+        return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
 
     mode = state_payload.get("mode", "login")
     uid_str = state_payload.get("uid")
@@ -459,9 +459,13 @@ async def oauth_provider_callback(
     except Exception as exc:
         logger.warning("OAuth callback error for %s: %s", prov, exc)
         safe_label = OAUTH_LABELS.get(prov, prov.capitalize())
-        msg = urlencode({"oauth_error": f"{safe_label} authentication could not be completed. Please try again."})
-        target = "/platforms" if mode == "connect" else "/login"
-        return RedirectResponse(url=f"{frontend}{target}?{msg}")
+        msg = urlencode(
+            {
+                "oauth_error": f"{safe_label} authentication could not be completed. Please try again.",
+                "mode": mode,
+            }
+        )
+        return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
 
     now = datetime.now(timezone.utc)
 

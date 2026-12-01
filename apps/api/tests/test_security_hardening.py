@@ -284,3 +284,13 @@ def test_request_id_header_generated_and_propagated():
     assert r_unsafe.status_code == 200
     safe_id = r_unsafe.headers.get("X-Request-ID")
     assert safe_id and safe_id != "bad id<script>" and len(safe_id) == 16
+
+
+def test_oauth_callback_errors_route_to_oauth_callback_page():
+    RateLimitMiddleware.reset()
+    res = client.get("/api/v1/oauth/google/callback?error=access_denied", follow_redirects=False)
+    assert res.status_code in (302, 307)
+    loc = res.headers.get("location", "")
+    assert "/oauth/callback?" in loc
+    assert "oauth_error=access_denied" in loc
+    assert "/platforms?" not in loc

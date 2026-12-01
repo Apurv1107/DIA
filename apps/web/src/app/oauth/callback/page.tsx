@@ -2,14 +2,20 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { useAuth } from '@/hooks/useAuth'
 import { MotionCard } from '@/components/MotionCard'
 
 export default function OAuthCallbackPage() {
   const router = useRouter()
+  const { refreshUser } = useAuth()
+  const handledRef = useRef(false)
 
   useEffect(() => {
+    if (handledRef.current) return
+    handledRef.current = true
+
     const searchParams = new URLSearchParams(window.location.search)
     const rawHash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
     const hashParams = new URLSearchParams(rawHash)
@@ -19,40 +25,78 @@ export default function OAuthCallbackPage() {
     const oauthConnected = hashParams.get('oauth_connected') || searchParams.get('oauth_connected')
     const autoVerified = hashParams.get('auto_verified') || searchParams.get('auto_verified')
     const err = hashParams.get('oauth_error') || searchParams.get('oauth_error')
+    const mode = hashParams.get('mode') || searchParams.get('mode') || (oauthConnected ? 'connect' : 'login')
 
     // Clean sensitive fragment from address bar immediately
     if (window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
 
-    if (window.opener && window.opener !== window) {
-      window.opener.postMessage(
-        {
-          type: 'DIA_OAUTH_POPUP_COMPLETE',
-          token,
-          oauthConnected,
-          autoVerified: Number(autoVerified || '0'),
-          error: err,
-        },
-        window.location.origin
-      )
-      window.close()
-      return
-    }
-
+    // Persist token immediately so even if COOP severs window.opener, same-origin tabs can read it
     if (token) {
       localStorage.setItem('dia_token', token)
-      router.replace('/dashboard')
-    } else if (oauthConnected) {
-      router.replace(
-        `/platforms?oauth_connected=${encodeURIComponent(oauthConnected)}&auto_verified=${encodeURIComponent(autoVerified || '0')}`
-      )
-    } else if (err) {
-      router.replace(`/login?oauth_error=${encodeURIComponent(err)}`)
-    } else {
-      router.replace('/login')
     }
-  }, [router])
+
+    const payload = {
+      type: 'DIA_OAUTH_POPUP_COMPLETE',
+      token,
+      oauthConnected,
+      autoVerified: Number(autoVerified || '0'),
+      error: err,
+      mode,
+    }
+
+    async function redirectInCurrentWindow() {
+      if (token) {
+        localStorage.setItem('dia_token', token)
+        await refreshUser()
+        router.replace('/dashboard')
+      } else if (oauthConnected) {
+        router.replace(
+          `/platforms?oauth_connected=${encodeURIComponent(oauthConnected)}&auto_verified=${encodeURIComponent(autoVerified || '0')}`
+        )
+      } else if (err) {
+        const dest = mode === 'connect' ? '/platforms' : '/login'
+        router.replace(`${dest}?oauth_error=${encodeURIComponent(err)}`)
+      } else {
+        router.replace('/login')
+      }
+    }
+
+    const hasOpener = Boolean(window.opener && window.opener !== window)
+    if (hasOpener) {
+      try {
+        window.opener.postMessage(payload, window.location.origin)
+      } catch {
+        // Ignore cross-origin opener failure
+      }
+    }
+
+    // Always broadcast across same-origin tabs in case COOP cleared window.opener
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel('dia_oauth_channel')
+        bc.postMessage(payload)
+        bc.close()
+      } catch {
+        // Ignore BroadcastChannel unavailability
+      }
+    }
+
+    const isPopup = hasOpener || window.name.startsWith('DIA_OAUTH_')
+    if (isPopup) {
+      window.close()
+      // Fallback if browser blocks script window.close()
+      const timer = setTimeout(() => {
+        if (!window.closed) {
+          void redirectInCurrentWindow()
+        }
+      }, 350)
+      return () => clearTimeout(timer)
+    }
+
+    void redirectInCurrentWindow()
+  }, [router, refreshUser])
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4">
