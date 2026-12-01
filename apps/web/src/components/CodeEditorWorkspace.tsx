@@ -8,7 +8,11 @@ import { useDiaTheme } from './ThemeProvider'
 import {
   buildJudgeSubmitUrl,
   CodeRunResult,
+  connectLocalKernelOneClick,
   EditorLanguage,
+  KERNEL_TOKEN_STORAGE_KEY,
+  KernelConnectionMode,
+  probeAnyLocalKernel,
   runCodeLocally,
   SUPPORTED_LANGUAGES,
 } from '@/lib/codeRunner'
@@ -18,9 +22,12 @@ import {
   Copy,
   Cpu,
   ExternalLink,
+  Plug,
+  PlugZap,
   Play,
   RotateCcw,
   Send,
+  Sparkles,
   Terminal,
 } from 'lucide-react'
 
@@ -160,14 +167,28 @@ export function CodeEditorWorkspace({
   const [copied, setCopied] = useState(false)
   const [showPlainTextarea, setShowPlainTextarea] = useState(false)
 
-  // Local OS Kernel Runner pairing token
+  // Local OS Kernel Runner state (Native Extension Pipe + 1-Click URI Loopback)
   const [runnerToken, setRunnerToken] = useState('')
+  const [kernelMode, setKernelMode] = useState<KernelConnectionMode>('none')
   const [runnerConnected, setRunnerConnected] = useState<string[]>([])
+  const [connectingKernel, setConnectingKernel] = useState(false)
+  const [showSetupGuide, setShowSetupGuide] = useState(false)
+  const [osTab, setOsTab] = useState<'windows' | 'posix'>('windows')
+  const [extDetectedId, setExtDetectedId] = useState<string | undefined>(undefined)
+  const [copiedCmd, setCopiedCmd] = useState(false)
   const [allowCloudFallback, setAllowCloudFallback] = useState(true)
 
-  // Load saved code per problem + language from localStorage
+  // Detect host OS once for default installer tab
   useEffect(() => {
-    const savedTok = window.localStorage.getItem('dia_local_runner_token') || ''
+    if (typeof navigator !== 'undefined') {
+      const ua = navigator.userAgent.toLowerCase()
+      setOsTab(ua.includes('win') ? 'windows' : 'posix')
+    }
+  }, [])
+
+  // Load saved code + auto-probe Local OS Kernel silently on mount (0 clicks when ready)
+  useEffect(() => {
+    const savedTok = window.localStorage.getItem(KERNEL_TOKEN_STORAGE_KEY) || ''
     if (savedTok) setRunnerToken(savedTok)
 
     const savedCode = window.localStorage.getItem(`dia_code_${storageKey}_${language}`)
@@ -176,6 +197,25 @@ export function CodeEditorWorkspace({
     } else {
       const spec = SUPPORTED_LANGUAGES.find((l) => l.id === language)
       if (spec) setCode(spec.starter)
+    }
+
+    let cancelled = false
+    const runProbe = async () => {
+      const st = await probeAnyLocalKernel(savedTok)
+      if (cancelled) return
+      setKernelMode(st.mode)
+      setRunnerConnected(st.connected ? st.toolchains : [])
+      if (st.extensionId) setExtDetectedId(st.extensionId)
+    }
+    void runProbe()
+
+    const onCompanionReady = () => {
+      void runProbe()
+    }
+    window.addEventListener('dia-companion-ready', onCompanionReady)
+    return () => {
+      cancelled = true
+      window.removeEventListener('dia-companion-ready', onCompanionReady)
     }
   }, [storageKey, language])
 
@@ -202,19 +242,36 @@ export function CodeEditorWorkspace({
   }
 
   async function probeLocalRunner() {
+    const st = await probeAnyLocalKernel(runnerToken)
+    setKernelMode(st.mode)
+    setRunnerConnected(st.connected ? st.toolchains : [])
+    if (st.extensionId) setExtDetectedId(st.extensionId)
+  }
+
+  async function handleOneClickConnectKernel() {
+    if (kernelMode !== 'none') {
+      setActiveConsoleTab('kernel')
+      await probeLocalRunner()
+      return
+    }
+    setConnectingKernel(true)
     try {
-      const res = await fetch('http://127.0.0.1:47821/health')
-      if (res.ok) {
-        const data = await res.json()
-        const active = Object.entries(data.toolchains || {})
-          .filter(([, ok]) => Boolean(ok))
-          .map(([k]) => k)
-        setRunnerConnected(active)
+      const res = await connectLocalKernelOneClick(runnerToken)
+      if (res.extensionId) setExtDetectedId(res.extensionId)
+      if (res.status === 'connected') {
+        setKernelMode(res.mode)
+        setRunnerConnected(res.toolchains)
+        if (res.token) setRunnerToken(res.token)
+        setShowSetupGuide(false)
       } else {
+        setKernelMode('none')
         setRunnerConnected([])
+        setRunnerToken(res.token)
+        setShowSetupGuide(true)
+        setActiveConsoleTab('kernel')
       }
-    } catch {
-      setRunnerConnected([])
+    } finally {
+      setConnectingKernel(false)
     }
   }
 
@@ -350,6 +407,34 @@ export function CodeEditorWorkspace({
           <Button variant="outline" size="sm" onClick={handleCopy}>
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="connect-kernel-btn"
+            disabled={connectingKernel}
+            onClick={handleOneClickConnectKernel}
+            className={
+              kernelMode !== 'none'
+                ? 'border-emerald-500/50 text-[var(--dia-secondary)] bg-emerald-500/10 hover:bg-emerald-500/15'
+                : 'border-[var(--dia-border)]'
+            }
+          >
+            {kernelMode !== 'none' ? (
+              <PlugZap className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Plug className="w-3.5 h-3.5 text-[var(--dia-accent)]" />
+            )}
+            <span>
+              {connectingKernel
+                ? 'Waking Kernel...'
+                : kernelMode === 'native-pipe'
+                ? `Native Pipe · ${runnerConnected.length}`
+                : kernelMode === 'loopback'
+                ? `OS Kernel Live · ${runnerConnected.length}`
+                : 'Connect Kernel'}
+            </span>
           </Button>
 
           <Button
@@ -522,46 +607,181 @@ export function CodeEditorWorkspace({
           />
         )}
 
-        {activeConsoleTab === 'kernel' && (
-          <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
-            <div className="flex flex-wrap justify-between items-center gap-2">
-              <div className="font-semibold text-[var(--dia-fg)]">
-                Native OS Kernel Bridge (<code className="font-mono">127.0.0.1:47821</code>)
+        {activeConsoleTab === 'kernel' && (() => {
+          const originUrl =
+            typeof window !== 'undefined' ? window.location.origin : 'https://dia-three-gray.vercel.app'
+          const extParam = extDetectedId ? `?extId=${encodeURIComponent(extDetectedId)}` : ''
+          const installCmd =
+            osTab === 'windows'
+              ? `irm ${originUrl}/api/kernel/install.ps1${extParam} | iex`
+              : `curl -fsSL ${originUrl}/api/kernel/install.sh${extParam} | sh`
+
+          return (
+            <div className="p-4 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3.5 text-xs">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-2">
+                  {kernelMode !== 'none' ? (
+                    <PlugZap className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <Plug className="w-4 h-4 text-[var(--dia-accent)]" />
+                  )}
+                  <span>User OS Kernel Bridge</span>
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)]">
+                    {kernelMode === 'native-pipe'
+                      ? 'Chrome Native Messaging Pipe (Zero-Port)'
+                      : kernelMode === 'loopback'
+                      ? 'dia-kernel:// Loopback (127.0.0.1:47821)'
+                      : 'Browser CPU / WASM Only'}
+                  </span>
+                </div>
+
+                <Button
+                  variant={kernelMode !== 'none' ? 'outline' : 'primary'}
+                  size="sm"
+                  disabled={connectingKernel}
+                  onClick={handleOneClickConnectKernel}
+                >
+                  {connectingKernel
+                    ? 'Waking OS Kernel...'
+                    : kernelMode !== 'none'
+                    ? 'Refresh Kernel Status'
+                    : 'Connect Local Kernel (1-Click)'}
+                </Button>
               </div>
-              <span className="font-mono text-[11px] text-[var(--dia-secondary)]">
-                {runnerConnected.length > 0
-                  ? `Connected (${runnerConnected.join(', ')})`
-                  : 'Not running locally'}
-              </span>
+
+              {runnerConnected.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--dia-secondary)] font-semibold mr-1">
+                    Active OS Compilers:
+                  </span>
+                  {runnerConnected.map((tc) => (
+                    <span
+                      key={tc}
+                      className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-emerald-500/15 text-[var(--dia-secondary)] border border-emerald-500/30"
+                    >
+                      {tc}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {(showSetupGuide || kernelMode === 'none') && (
+                <div
+                  data-testid="kernel-setup-guide"
+                  className="p-3.5 rounded-xl bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--dia-accent)]" />
+                      <span>
+                        {showSetupGuide
+                          ? 'One-Time Setup Needed (10 Seconds — Enables Permanent 1-Click Connect)'
+                          : 'First-Time One-Line Setup (Optional for Native g++ / rustc / javac / go)'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 font-mono text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setOsTab('windows')}
+                        className={`px-2 py-0.5 rounded ${
+                          osTab === 'windows'
+                            ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
+                            : 'bg-[var(--dia-sub)] text-[var(--dia-muted)]'
+                        }`}
+                      >
+                        Windows
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOsTab('posix')}
+                        className={`px-2 py-0.5 rounded ${
+                          osTab === 'posix'
+                            ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)]'
+                            : 'bg-[var(--dia-sub)] text-[var(--dia-muted)]'
+                        }`}
+                      >
+                        macOS / Linux
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-[var(--dia-muted)] leading-relaxed">
+                    Run this single command once in your terminal (requires Python 3.8+, no admin rights needed). After that, clicking{' '}
+                    <strong className="text-[var(--dia-fg)]">Connect Kernel</strong> anywhere in DIA auto-pairs and wakes your OS compilers in 1 click.
+                  </p>
+
+                  {extDetectedId && (
+                    <div className="text-[11px] font-mono text-[var(--dia-secondary)]">
+                      ✓ DIA Companion Extension detected (<code className="opacity-80">{extDetectedId}</code>) — silent port-free Native Messaging Pipe will be registered automatically!
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="flex-1 min-w-[240px] px-3 py-2 rounded-lg bg-[var(--dia-bg)] border border-[var(--dia-border-subtle)] font-mono text-[11px] text-[var(--dia-fg)] overflow-x-auto select-all">
+                      {installCmd}
+                    </code>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(installCmd)
+                          setCopiedCmd(true)
+                          setTimeout(() => setCopiedCmd(false), 1800)
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      {copiedCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedCmd ? 'Copied!' : 'Copy Command'}</span>
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleOneClickConnectKernel}
+                      disabled={connectingKernel}
+                    >
+                      <span>{connectingKernel ? 'Connecting...' : 'I Ran It — Connect Now'}</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-[var(--dia-muted)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allowCloudFallback}
+                    onChange={(e) => setAllowCloudFallback(e.target.checked)}
+                  />
+                  <span>Allow Cloud Compiler fallback for C / C++ / Rust / Java when Local Kernel is off</span>
+                </label>
+
+                <details className="text-[11px] text-[var(--dia-muted)]">
+                  <summary className="cursor-pointer hover:text-[var(--dia-fg)] font-mono">
+                    Advanced: Manual Terminal Token
+                  </summary>
+                  <div className="mt-2 flex flex-wrap gap-2 items-center">
+                    <input
+                      type="password"
+                      value={runnerToken}
+                      onChange={(e) => {
+                        setRunnerToken(e.target.value)
+                        window.localStorage.setItem(KERNEL_TOKEN_STORAGE_KEY, e.target.value)
+                      }}
+                      placeholder="Paste X-DIA-Runner-Token..."
+                      className="px-2.5 py-1 rounded-lg border border-[var(--dia-border)] font-mono text-xs min-w-[220px]"
+                    />
+                    <Button variant="outline" size="sm" onClick={probeLocalRunner}>
+                      Verify Token
+                    </Button>
+                  </div>
+                </details>
+              </div>
             </div>
-            <p className="text-[var(--dia-muted)] leading-relaxed">
-              JavaScript, TypeScript, GDScript, and Python already run natively inside your browser&apos;s Web Worker / WebAssembly runtime on your own CPU. To run native <code className="font-mono">g++</code>, <code className="font-mono">gcc</code>, <code className="font-mono">rustc</code>, <code className="font-mono">javac</code>, <code className="font-mono">go</code>, or <code className="font-mono">godot</code> directly on your OS kernel, run <code className="font-mono">python apps/runner/dia_local_runner.py</code> and paste its pairing token below:
-            </p>
-            <div className="flex flex-wrap gap-2 items-center">
-              <input
-                type="password"
-                value={runnerToken}
-                onChange={(e) => {
-                  setRunnerToken(e.target.value)
-                  window.localStorage.setItem('dia_local_runner_token', e.target.value)
-                }}
-                placeholder="Paste X-DIA-Runner-Token from terminal..."
-                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-[var(--dia-border)] font-mono text-xs"
-              />
-              <Button variant="outline" size="sm" onClick={probeLocalRunner}>
-                Test Kernel Link
-              </Button>
-            </div>
-            <label className="inline-flex items-center gap-2 text-[var(--dia-muted)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={allowCloudFallback}
-                onChange={(e) => setAllowCloudFallback(e.target.checked)}
-              />
-              <span>Allow Cloud Compiler fallback for C / C++ / Rust / Java when Local Runner is off</span>
-            </label>
-          </div>
-        )}
+          )
+        })()}
       </div>
     </MotionCard>
   )

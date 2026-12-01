@@ -3,6 +3,35 @@
 // and syncs them + official Accepted (AC) submissions directly to DIA (:8001).
 
 const DEFAULT_API_BASE = "http://localhost:8001";
+const NATIVE_HOST_NAME = "com.dia.kernel";
+
+function callNativeKernel(payload) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, payload, (response) => {
+        const err = chrome.runtime.lastError;
+        if (err) {
+          resolve({
+            ok: false,
+            error: err.message || "Native host unavailable",
+            extensionId: chrome.runtime.id,
+          });
+          return;
+        }
+        resolve({
+          ...(response || { ok: false, error: "Empty response from native kernel host" }),
+          extensionId: chrome.runtime.id,
+        });
+      });
+    } catch (e) {
+      resolve({
+        ok: false,
+        error: String(e),
+        extensionId: chrome.runtime.id,
+      });
+    }
+  });
+}
 
 async function detectLeetCodeHandle() {
   try {
@@ -187,6 +216,30 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse({ ok: false, error: err?.message || "Sync failed" });
       }
     })();
+    return true;
+  }
+
+  if (message?.action === "nativeKernelHealth") {
+    callNativeKernel({ type: "health" }).then(sendResponse);
+    return true;
+  }
+
+  if (message?.action === "nativeKernelRun" && message.payload) {
+    const { language, source_code, stdin } = message.payload;
+    if (typeof language !== "string" || typeof source_code !== "string") {
+      sendResponse({ ok: false, error: "Invalid nativeKernelRun payload" });
+      return false;
+    }
+    if (new TextEncoder().encode(source_code).length > 65536) {
+      sendResponse({ ok: false, error: "Source code exceeds 64KB limit." });
+      return false;
+    }
+    callNativeKernel({
+      type: "run",
+      language,
+      source_code,
+      stdin: typeof stdin === "string" ? stdin : "",
+    }).then(sendResponse);
     return true;
   }
 

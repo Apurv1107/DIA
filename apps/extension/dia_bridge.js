@@ -3,7 +3,10 @@
 
 (function () {
   document.documentElement.dataset.diaCompanion = "installed";
-  window.dispatchEvent(new CustomEvent("dia-companion-ready"));
+  document.documentElement.dataset.diaExtensionId = chrome.runtime.id;
+  window.dispatchEvent(
+    new CustomEvent("dia-companion-ready", { detail: { extensionId: chrome.runtime.id } })
+  );
 
   // Keep extension's stored DIA JWT fresh whenever user logs into DIA
   const existingToken = window.localStorage.getItem("dia_token");
@@ -15,7 +18,45 @@
     if (event.source !== window || event.origin !== window.location.origin) return;
 
     if (event.data?.type === "DIA_PING_COMPANION") {
-      window.postMessage({ type: "DIA_PONG_COMPANION", version: "4.0.0" }, window.location.origin);
+      window.postMessage(
+        { type: "DIA_PONG_COMPANION", version: "4.1.0", extensionId: chrome.runtime.id },
+        window.location.origin
+      );
+      return;
+    }
+
+    if (event.data?.type === "DIA_NATIVE_KERNEL_HEALTH") {
+      const requestId = event.data.requestId || "";
+      chrome.runtime.sendMessage({ action: "nativeKernelHealth" }, (response) => {
+        window.postMessage(
+          {
+            type: "DIA_NATIVE_KERNEL_HEALTH_RESULT",
+            requestId,
+            extensionId: chrome.runtime.id,
+            ...(response || { ok: false, error: "Extension worker did not respond" }),
+          },
+          window.location.origin
+        );
+      });
+      return;
+    }
+
+    if (event.data?.type === "DIA_NATIVE_KERNEL_RUN") {
+      const requestId = event.data.requestId || "";
+      const payload = event.data.payload || {};
+      if (typeof payload.source_code !== "string" || typeof payload.language !== "string") {
+        return;
+      }
+      chrome.runtime.sendMessage({ action: "nativeKernelRun", payload }, (response) => {
+        window.postMessage(
+          {
+            type: "DIA_NATIVE_KERNEL_RUN_RESULT",
+            requestId,
+            ...(response || { ok: false, error: "Extension worker did not respond" }),
+          },
+          window.location.origin
+        );
+      });
       return;
     }
 

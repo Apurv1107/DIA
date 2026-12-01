@@ -65,47 +65,33 @@ By default, DIA executes code cleanly without uploading your drafts for fast lan
 - **Tier 2 (Full Native OS Kernel — Recommended for C/C++/Rust/Java/Go/Godot):** Connect the 1-file DIA Local OS Kernel Companion (`apps/runner/dia_local_runner.py`) so DIA compiles and runs directly with your machine's own compilers (`g++`, `gcc`, `rustc`, `javac`, `go`, `python3`, `node`, `godot`).
 - **Tier 3 (Automatic Fallback):** If no Local OS Kernel Runner is active when you run `C`, `C++`, `Rust`, `Java`, or `Go`, DIA uses a sandboxed remote compiler API (`Wandbox`) when enabled.
 
-### Connecting Your Local OS Kernel in 4 Steps
+### Connecting Your Local OS Kernel in 1 Click
 
-#### 1. Verify at least one local compiler/runtime is on your `PATH`
-- **Python:** `python --version` or `python3 --version`
-- **C / C++:** `gcc --version` / `g++ --version` (Linux/macOS Xcode CLT, or MinGW-w64 / MSYS2 on Windows)
-- **Rust:** `rustc --version` ([rustup.rs](https://rustup.rs/))
-- **Java:** `javac -version` & `java -version`
-- **JavaScript / Go / Godot:** `node --version`, `go version`, `godot --version`
+#### Step 1 — One-Time 10-Second Setup (No Admin Required)
+Click **`Connect Kernel`** in any DIA Code Editor (on `/problems/<id>` or `/playground`). If you haven't installed the helper yet, DIA gives you a single one-line command tailored to your OS (and automatically wires in the **DIA Companion Extension ID** if installed):
 
-#### 2. Start the DIA Local OS Kernel Companion
-From the root of the repository (works identically whether you are using the live Vercel site `https://dia-three-gray.vercel.app` or local `http://localhost:3001`):
+- **Windows (PowerShell):**
+  ```powershell
+  irm https://dia-three-gray.vercel.app/api/kernel/install.ps1 | iex
+  ```
+- **macOS / Linux:**
+  ```bash
+  curl -fsSL https://dia-three-gray.vercel.app/api/kernel/install.sh | sh
+  ```
 
-```bash
-python apps/runner/dia_local_runner.py
-```
+This registers the lightweight `dia-kernel://` OS protocol handler (plus the `com.dia.kernel` Chrome/Edge Native Messaging host if you pass `--extension-id` or use the extension).
 
-*(On Windows if `python3` isn't aliased, use `py apps/runner/dia_local_runner.py` or `python apps/runner/dia_local_runner.py`.)*
+#### Step 2 — Permanent 1-Click Connect (Zero Copy-Paste)
+- **With DIA Chrome/Edge Extension:** Connects silently over OS `stdin/stdout` pipes (`Native Pipe · N`) with **zero open localhost ports** and zero popups.
+- **Without Extension (Any Browser):** Click **`Connect Kernel`** — your browser wakes `dia-kernel://pair?token=...`, auto-pairs a fresh cryptographic nonce with Chrome Private Network Access (`Access-Control-Allow-Private-Network: true`), and turns **`OS Kernel Live`**.
 
-Your terminal will print:
+*(Advanced/Manual mode: you can still run `python apps/runner/dia_local_runner.py` directly and paste `X-DIA-Runner-Token` under **Advanced: Manual Terminal Token**.)*
 
-```text
-================================================================
-DIA Local OS Kernel Companion Runner is LIVE
-Endpoint     : http://127.0.0.1:47821
-Toolchains   : python, cpp, c, rust, java, javascript, go
-Pairing Token: <32-character-session-token>
-Paste this Pairing Token into DIA Code Editor -> Local Kernel Runner.
-================================================================
-```
-
-#### 3. Pair It Inside the DIA Code Editor
-1. In any DIA **Code Editor** panel (on `/problems/<id>` in **Practice Mode** or on `/playground`), open the **`User OS Kernel Bridge`** console tab below the editor.
-2. Paste the **Pairing Token** printed in your terminal (stored locally in your browser's `localStorage`).
-3. Click **`Test Kernel Link`** — the status badge switches to **`Connected (python, cpp, ...)`**.
-
-#### 4. Run Code Natively on Your Machine
-Pick your language (`C++ 20`, `Rust`, `Java 17`, `Python 3`, `GDScript`, etc.), enter optional test input under **`Custom Stdin`**, and click **`Run Local`**. The console badge will display **`Local OS Kernel (127.0.0.1)`** along with execution latency in milliseconds.
+#### Step 3 — Run Code Natively on Your Machine
+Pick your language (`C++ 20`, `Rust`, `Java 17`, `Python 3`, `GDScript`, etc.), enter optional test input under **`Custom Stdin`**, and click **`Run Local`**. DIA executes via your native OS compilers (`g++`, `gcc`, `rustc`, `javac`, `go`, `python3`, `node`, `godot`) inside throwaway `tempfile.TemporaryDirectory()` sandboxes (`10s` timeout, `64KB` limit).
 
 #### Security Guarantees of `dia_local_runner.py`
-- **Loopback-only binding:** Listens strictly on `127.0.0.1:47821` (never exposed to LAN/WAN).
-- **Zero-trust CORS & Token Auth:** Accepts requests strictly from `https://dia-three-gray.vercel.app` and `http://localhost:3001`, requiring the per-session constant-time `X-DIA-Runner-Token`.
+- **Dual-Mode Zero-Trust Auth:** Native Messaging mode opens **no TCP port** and only permits your explicit extension origin; Loopback mode binds strictly to `127.0.0.1:47821`, restricts origins (`https://dia-three-gray.vercel.app` & `localhost`), sets `Access-Control-Allow-Private-Network: true`, and requires constant-time `X-DIA-Runner-Token` matching + strict `dia-kernel://` origin/token validation.
 - **Execution Isolation:** Runs every submission inside a throwaway `tempfile.TemporaryDirectory()` deleted immediately after execution, uses `subprocess.run(..., shell=False)`, enforces a hard `10s` timeout, and caps payloads/output at `64KB`.
 
 ---

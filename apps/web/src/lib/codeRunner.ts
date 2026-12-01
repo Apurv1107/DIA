@@ -201,6 +201,297 @@ export interface CodeRunResult {
   engine: string
 }
 
+export type KernelConnectionMode = 'none' | 'native-pipe' | 'loopback'
+
+export interface KernelStatus {
+  connected: boolean
+  mode: KernelConnectionMode
+  toolchains: string[]
+  extensionInstalled: boolean
+  extensionId?: string
+}
+
+export type OneClickConnectResult =
+  | {
+      status: 'connected'
+      mode: 'native-pipe' | 'loopback'
+      toolchains: string[]
+      token?: string
+      extensionInstalled: boolean
+      extensionId?: string
+    }
+  | {
+      status: 'not_installed'
+      token: string
+      extensionInstalled: boolean
+      extensionId?: string
+    }
+
+const LOOPBACK_URL = 'http://127.0.0.1:47821'
+export const KERNEL_TOKEN_STORAGE_KEY = 'dia_local_runner_token'
+
+export function generatePairingToken(): string {
+  const bytes = new Uint8Array(24)
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i])
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function getExtensionInfo(): { installed: boolean; extensionId?: string } {
+  if (typeof document === 'undefined') return { installed: false }
+  const installed = document.documentElement.dataset.diaCompanion === 'installed'
+  const extensionId = document.documentElement.dataset.diaExtensionId || undefined
+  return { installed, extensionId }
+}
+
+function extractToolchains(raw: Record<string, unknown> | undefined): string[] {
+  if (!raw) return []
+  return Object.entries(raw)
+    .filter(([, ok]) => Boolean(ok))
+    .map(([k]) => k)
+}
+
+export async function probeNativeExtensionKernel(
+  timeoutMs = 1200
+): Promise<{ ok: boolean; toolchains: string[]; extensionId?: string }> {
+  if (typeof window === 'undefined') return { ok: false, toolchains: [] }
+  const { installed, extensionId } = getExtensionInfo()
+  if (!installed) return { ok: false, toolchains: [] }
+
+  const requestId = `kh_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      window.removeEventListener('message', onMsg)
+      resolve({ ok: false, toolchains: [], extensionId })
+    }, timeoutMs)
+
+    function onMsg(ev: MessageEvent) {
+      if (ev.source !== window || ev.origin !== window.location.origin) return
+      if (ev.data?.type !== 'DIA_NATIVE_KERNEL_HEALTH_RESULT') return
+      if (ev.data?.requestId !== requestId) return
+      window.clearTimeout(timer)
+      window.removeEventListener('message', onMsg)
+      if (ev.data?.ok) {
+        resolve({
+          ok: true,
+          toolchains: extractToolchains(ev.data.toolchains),
+          extensionId: ev.data.extensionId || extensionId,
+        })
+      } else {
+        resolve({
+          ok: false,
+          toolchains: [],
+          extensionId: ev.data?.extensionId || extensionId,
+        })
+      }
+    }
+
+    window.addEventListener('message', onMsg)
+    window.postMessage({ type: 'DIA_NATIVE_KERNEL_HEALTH', requestId }, window.location.origin)
+  })
+}
+
+export async function runViaNativeExtensionKernel(
+  language: EditorLanguage,
+  sourceCode: string,
+  stdin: string,
+  timeoutMs = 15000
+): Promise<CodeRunResult | null> {
+  if (typeof window === 'undefined') return null
+  const { installed } = getExtensionInfo()
+  if (!installed) return null
+
+  const requestId = `kr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const start = performance.now()
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      window.removeEventListener('message', onMsg)
+      resolve(null)
+    }, timeoutMs)
+
+    function onMsg(ev: MessageEvent) {
+      if (ev.source !== window || ev.origin !== window.location.origin) return
+      if (ev.data?.type !== 'DIA_NATIVE_KERNEL_RUN_RESULT') return
+      if (ev.data?.requestId !== requestId) return
+      window.clearTimeout(timer)
+      window.removeEventListener('message', onMsg)
+      if (!ev.data?.ok || ev.data?.status === 'unavailable') {
+        resolve(null)
+        return
+      }
+      resolve({
+        status: ev.data.status || 'success',
+        stdout: ev.data.stdout || '',
+        stderr: ev.data.stderr || '',
+        runtimeMs: Number(ev.data.runtime_ms ?? Math.round(performance.now() - start)),
+        engine: 'Native OS Kernel (Extension Pipe)',
+      })
+    }
+
+    window.addEventListener('message', onMsg)
+    window.postMessage(
+      {
+        type: 'DIA_NATIVE_KERNEL_RUN',
+        requestId,
+        payload: { language, source_code: sourceCode, stdin },
+      },
+      window.location.origin
+    )
+  })
+}
+
+export async function probeLoopbackKernel(
+  token?: string,
+  timeoutMs = 1200
+): Promise<{ reachable: boolean; paired: boolean; toolchains: string[] }> {
+  if (typeof window === 'undefined') {
+    return { reachable: false, paired: false, toolchains: [] }
+  }
+  const ctrl = new AbortController()
+  const timer = window.setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const headers: Record<string, string> = {}
+    if (token && token.trim()) {
+      headers['X-DIA-Runner-Token'] = token.trim()
+    }
+    const res = await fetch(`${LOOPBACK_URL}/health`, {
+      method: 'GET',
+      headers,
+      signal: ctrl.signal,
+    })
+    if (!res.ok) {
+      return { reachable: false, paired: false, toolchains: [] }
+    }
+    const data = await res.json()
+    return {
+      reachable: Boolean(data?.ok),
+      paired: Boolean(data?.paired),
+      toolchains: extractToolchains(data?.toolchains),
+    }
+  } catch {
+    return { reachable: false, paired: false, toolchains: [] }
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+export async function probeAnyLocalKernel(savedToken?: string): Promise<KernelStatus> {
+  const ext = getExtensionInfo()
+  const native = await probeNativeExtensionKernel(900)
+  if (native.ok) {
+    return {
+      connected: true,
+      mode: 'native-pipe',
+      toolchains: native.toolchains,
+      extensionInstalled: true,
+      extensionId: native.extensionId || ext.extensionId,
+    }
+  }
+
+  const loopback = await probeLoopbackKernel(savedToken, 900)
+  if (loopback.reachable && loopback.paired) {
+    return {
+      connected: true,
+      mode: 'loopback',
+      toolchains: loopback.toolchains,
+      extensionInstalled: ext.installed,
+      extensionId: ext.extensionId,
+    }
+  }
+
+  return {
+    connected: false,
+    mode: 'none',
+    toolchains: loopback.reachable ? loopback.toolchains : [],
+    extensionInstalled: ext.installed,
+    extensionId: ext.extensionId,
+  }
+}
+
+function triggerKernelUri(uri: string): void {
+  if (typeof document === 'undefined') return
+  const link = document.createElement('a')
+  link.href = uri
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
+export async function connectLocalKernelOneClick(
+  savedToken?: string
+): Promise<OneClickConnectResult> {
+  const ext = getExtensionInfo()
+
+  // 1. Silent Extension Native Pipe first (zero ports, zero OS popups)
+  const native = await probeNativeExtensionKernel(900)
+  if (native.ok) {
+    return {
+      status: 'connected',
+      mode: 'native-pipe',
+      toolchains: native.toolchains,
+      extensionInstalled: true,
+      extensionId: native.extensionId || ext.extensionId,
+    }
+  }
+
+  // 2. Existing paired Loopback runner
+  if (savedToken && savedToken.trim()) {
+    const existing = await probeLoopbackKernel(savedToken, 900)
+    if (existing.reachable && existing.paired) {
+      return {
+        status: 'connected',
+        mode: 'loopback',
+        token: savedToken.trim(),
+        toolchains: existing.toolchains,
+        extensionInstalled: ext.installed,
+        extensionId: ext.extensionId,
+      }
+    }
+  }
+
+  // 3. Mint fresh cryptographic pairing token & trigger dia-kernel:// OS wake
+  const freshToken = generatePairingToken()
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(KERNEL_TOKEN_STORAGE_KEY, freshToken)
+    const uri = `dia-kernel://pair?token=${encodeURIComponent(freshToken)}&origin=${encodeURIComponent(window.location.origin)}`
+    triggerKernelUri(uri)
+  }
+
+  // 4. Poll localhost for up to ~3.5s waiting for OS protocol handler to wake / rotate
+  const deadline = Date.now() + 3500
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 350))
+    const probe = await probeLoopbackKernel(freshToken, 650)
+    if (probe.reachable && probe.paired) {
+      return {
+        status: 'connected',
+        mode: 'loopback',
+        token: freshToken,
+        toolchains: probe.toolchains,
+        extensionInstalled: ext.installed,
+        extensionId: ext.extensionId,
+      }
+    }
+  }
+
+  return {
+    status: 'not_installed',
+    token: freshToken,
+    extensionInstalled: ext.installed,
+    extensionId: ext.extensionId,
+  }
+}
+
 /**
  * Strip basic TypeScript type annotations cleanly for in-browser Worker execution.
  */
@@ -576,17 +867,27 @@ export async function runCodeLocally({
   stdin,
   localRunnerToken,
   allowCloudFallback = true,
+  preferNativePipe = true,
 }: {
   language: EditorLanguage
   sourceCode: string
   stdin: string
   localRunnerToken?: string
   allowCloudFallback?: boolean
+  preferNativePipe?: boolean
 }): Promise<CodeRunResult> {
-  // Tier 2 (Highest priority when paired): Execute on User's Own Local OS Kernel Companion
+  // Tier 2A (Zero-port priority): Chrome Extension Native Messaging OS Kernel Pipe
+  if (preferNativePipe) {
+    const nativeRes = await runViaNativeExtensionKernel(language, sourceCode, stdin)
+    if (nativeRes) {
+      return nativeRes
+    }
+  }
+
+  // Tier 2B (When paired via 1-Click URI or Token): Loopback OS Kernel Companion
   if (localRunnerToken && localRunnerToken.trim()) {
     try {
-      const res = await fetch('http://127.0.0.1:47821/run', {
+      const res = await fetch(`${LOOPBACK_URL}/run`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

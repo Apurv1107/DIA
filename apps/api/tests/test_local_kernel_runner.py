@@ -1,0 +1,175 @@
+"""Tests for DIA Local OS Kernel Runner v4.1 (PNA headers, dia-kernel:// URI, Token Rotation & Native Messaging)."""
+
+import importlib.util
+import json
+import os
+import struct
+import subprocess
+import sys
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import httpx
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+RUNNER_PATH = REPO_ROOT / "apps" / "runner" / "dia_local_runner.py"
+PUBLIC_RUNNER_PATH = REPO_ROOT / "apps" / "web" / "public" / "kernel" / "dia_local_runner.py"
+
+
+def _load_runner_module():
+    spec = importlib.util.spec_from_file_location("dia_local_runner", str(RUNNER_PATH))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_public_kernel_copy_matches_canonical_runner():
+    assert RUNNER_PATH.exists(), f"Missing canonical runner: {RUNNER_PATH}"
+    assert PUBLIC_RUNNER_PATH.exists(), f"Missing Next.js public copy: {PUBLIC_RUNNER_PATH}"
+    assert RUNNER_PATH.read_bytes() == PUBLIC_RUNNER_PATH.read_bytes()
+
+
+def test_parse_dia_kernel_uri_valid_and_rejects_malicious():
+    runner = _load_runner_module()
+    tok = "AbCdEfGhIjKlMnOpQrStUvWx_123456"
+    parsed_tok, parsed_origin = runner.parse_dia_kernel_uri(
+        f"dia-kernel://pair?token={tok}&origin=https://dia-three-gray.vercel.app"
+    )
+    assert parsed_tok == tok
+    assert parsed_origin == "https://dia-three-gray.vercel.app"
+
+    bad_uris = [
+        f"http://pair?token={tok}&origin=https://dia-three-gray.vercel.app",
+        f"dia-kernel://exec?token={tok}&origin=https://dia-three-gray.vercel.app",
+        f"dia-kernel://pair?token={tok}&origin=https://evil.example.com",
+        "dia-kernel://pair?token=short&origin=https://dia-three-gray.vercel.app",
+        "dia-kernel://pair?token=bad;rm+-rf+/&origin=https://dia-three-gray.vercel.app",
+    ]
+    for uri in bad_uris:
+        with pytest.raises(ValueError):
+            runner.parse_dia_kernel_uri(uri)
+
+
+def test_loopback_pna_headers_and_token_rotation():
+    runner = _load_runner_module()
+    initial_token = "InitToken_1234567890abcdef"
+    rotated_token = "RotatedToken_0987654321fedc"
+    runner.set_session_token(initial_token)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), runner.RunnerHandler)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+
+    try:
+        base = f"http://127.0.0.1:{port}"
+
+        # 1. Chrome Private Network Access (PNA) preflight from allowed origin
+        opt_ok = httpx.options(
+            f"{base}/health",
+            headers={
+                "Origin": "https://dia-three-gray.vercel.app",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Private-Network": "true",
+            },
+        )
+        assert opt_ok.status_code == 204
+        assert opt_ok.headers.get("Access-Control-Allow-Origin") == "https://dia-three-gray.vercel.app"
+        assert opt_ok.headers.get("Access-Control-Allow-Private-Network") == "true"
+
+        # 2. Evil origin must NOT receive Access-Control-Allow-Origin
+        opt_evil = httpx.options(
+            f"{base}/health",
+            headers={"Origin": "https://attacker.example.com"},
+        )
+        assert opt_evil.headers.get("Access-Control-Allow-Origin") is None
+
+        # 3. /health paired status toggles accurately
+        h_unpaired = httpx.get(f"{base}/health").json()
+        assert h_unpaired["ok"] is True
+        assert h_unpaired["paired"] is False
+
+        h_paired = httpx.get(f"{base}/health", headers={"X-DIA-Runner-Token": initial_token}).json()
+        assert h_paired["paired"] is True
+
+        # 4. Internal token rotation requires matching CONTROL_SECRET
+        rot_bad = httpx.post(
+            f"{base}/internal/rotate-token",
+            headers={"X-DIA-Control-Secret": "wrong-secret"},
+            json={"token": rotated_token},
+        )
+        assert rot_bad.status_code == 403
+
+        rot_ok = httpx.post(
+            f"{base}/internal/rotate-token",
+            headers={"X-DIA-Control-Secret": runner.CONTROL_SECRET},
+            json={"token": rotated_token},
+        )
+        assert rot_ok.status_code == 200
+
+        # 5. Old token rejected, rotated token executes Python cleanly with stdin
+        r_old = httpx.post(
+            f"{base}/run",
+            headers={"X-DIA-Runner-Token": initial_token},
+            json={"language": "python", "source_code": "print(1)", "stdin": ""},
+        )
+        assert r_old.status_code == 401
+
+        r_new = httpx.post(
+            f"{base}/run",
+            headers={"X-DIA-Runner-Token": rotated_token},
+            json={"language": "python", "source_code": "print(int(input()) + 5)", "stdin": "37\n"},
+        )
+        assert r_new.status_code == 200
+        body = r_new.json()
+        assert body["status"] == "success"
+        assert body["stdout"].strip() == "42"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _frame_native(payload: dict) -> bytes:
+    raw = json.dumps(payload).encode("utf-8")
+    return struct.pack("<I", len(raw)) + raw
+
+
+def _read_framed_native(stream: bytes, offset: int = 0) -> tuple[dict, int]:
+    (length,) = struct.unpack("<I", stream[offset : offset + 4])
+    start = offset + 4
+    end = start + length
+    return json.loads(stream[start:end].decode("utf-8")), end
+
+
+def test_native_messaging_stdio_pipe_health_and_run():
+    wire = _frame_native({"type": "health"}) + _frame_native(
+        {
+            "type": "run",
+            "language": "python",
+            "source_code": "print(int(input()) * 2)",
+            "stdin": "21\n",
+        }
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-u", str(RUNNER_PATH), "--native-host"],
+        input=wire,
+        capture_output=True,
+        timeout=15,
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+    )
+    assert proc.returncode == 0, f"Native host failed: {proc.stderr.decode('utf-8', errors='replace')}"
+
+    health_resp, pos = _read_framed_native(proc.stdout, 0)
+    assert health_resp["ok"] is True
+    assert health_resp["engine"] == "native-messaging-kernel"
+    assert "python" in health_resp["toolchains"]
+
+    run_resp, _ = _read_framed_native(proc.stdout, pos)
+    assert run_resp["ok"] is True
+    assert run_resp["status"] == "success"
+    assert run_resp["engine"] == "Native OS Kernel (Extension Pipe)"
+    assert run_resp["stdout"].strip() == "42"
