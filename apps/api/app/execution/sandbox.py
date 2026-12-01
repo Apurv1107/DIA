@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 # Container images
 PYTHON_IMAGE = "python:3.11-slim"
-CPP_IMAGE = "gcc:13-slim"
+CPP_IMAGE = "gcc:13"
 
 # Resource limits
 DEFAULT_TIMEOUT = 30  # seconds
@@ -120,6 +120,7 @@ def execute_python(
         # Build docker run command with security restrictions
         cmd = [
             "docker", "run",
+            "-i",
             "--rm",
             "--name", container_name,
             "--memory", memory,
@@ -223,7 +224,7 @@ def execute_cpp(
 
         binary_name = "solution"
 
-        # Step 1: Compile
+        # Step 1: Compile with explicit chmod so non-root 65534 can execute binary on Linux/Windows mounts
         compile_cmd = [
             "docker", "run",
             "--rm",
@@ -232,16 +233,16 @@ def execute_cpp(
             "--cpus", cpus,
             "--pids-limit", "50",
             "--read-only",
-            "--tmpfs", f"{workdir}:noexec,nosuid,size=10m",
+            "--tmpfs", "/tmp:nosuid,size=64m",
             "--network", "none",
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true",
             "--user", "65534:65534",
-            "-v", f"{source_path}:{workdir}/solution.cpp:ro",
-            "-v", f"{host_tmpdir}:{workdir}/out:rw",
-            "-w", workdir,
+            "-v", f"{source_path}:/src/solution.cpp:ro",
+            "-v", f"{host_tmpdir}:/out:rw",
+            "-w", "/src",
             CPP_IMAGE,
-            "g++", "-O2", "-o", f"/tmp/dia_exec/out/{binary_name}", "solution.cpp",
+            "sh", "-c", f"g++ -O2 -std=c++20 /src/solution.cpp -o /out/{binary_name} && chmod 755 /out/{binary_name}",
         ]
 
         try:
@@ -270,24 +271,26 @@ def execute_cpp(
                 exit_code=compile_proc.returncode,
             )
 
-        # Step 2: Execute compiled binary
+        # Step 2: Execute compiled binary inside read-only container
+        run_dir = "/app_run"
         exec_cmd = [
             "docker", "run",
+            "-i",
             "--rm",
             "--name", container_name,
             "--memory", memory,
             "--cpus", cpus,
             "--pids-limit", "50",
             "--read-only",
-            "--tmpfs", f"{workdir}:noexec,nosuid,size=10m",
+            "--tmpfs", "/tmp:noexec,nosuid,size=10m",
             "--network", "none",
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true",
             "--user", "65534:65534",
-            "-v", f"{host_tmpdir}:{workdir}:ro",
-            "-w", workdir,
+            "-v", f"{host_tmpdir}:{run_dir}:ro",
+            "-w", run_dir,
             CPP_IMAGE,
-            f"./{binary_name}",
+            f"{run_dir}/{binary_name}",
         ]
 
         with open(input_path, "r") as stdin_file:
