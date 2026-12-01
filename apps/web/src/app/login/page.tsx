@@ -29,7 +29,7 @@ const OAUTH_BUTTONS = [
 ]
 
 export default function LoginPage() {
-  const { signIn, demoSignIn, submitting } = useAuth()
+  const { signIn, demoSignIn, refreshUser, submitting } = useAuth()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -43,21 +43,41 @@ export default function LoginPage() {
       setFormError(oauthErr)
     }
 
-    const onPopupMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return
-      if (event.data?.type === 'DIA_OAUTH_POPUP_COMPLETE') {
-        setOauthBusy(null)
-        if (event.data.token) {
-          localStorage.setItem('dia_token', event.data.token)
-          router.push('/dashboard')
-        } else if (event.data.error) {
-          setFormError(event.data.error)
-        }
+    const handleOAuthComplete = async (data: {
+      type?: string
+      token?: string | null
+      error?: string | null
+    }) => {
+      if (data?.type !== 'DIA_OAUTH_POPUP_COMPLETE') return
+      setOauthBusy(null)
+      if (data.token) {
+        localStorage.setItem('dia_token', data.token)
+        await refreshUser()
+        router.replace('/dashboard')
+      } else if (data.error) {
+        setFormError(data.error)
       }
     }
+
+    const onPopupMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      void handleOAuthComplete(event.data || {})
+    }
     window.addEventListener('message', onPopupMessage)
-    return () => window.removeEventListener('message', onPopupMessage)
-  }, [router])
+
+    let bc: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel('dia_oauth_channel')
+      bc.onmessage = (event) => {
+        void handleOAuthComplete(event.data || {})
+      }
+    }
+
+    return () => {
+      window.removeEventListener('message', onPopupMessage)
+      bc?.close()
+    }
+  }, [router, refreshUser])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -91,7 +111,7 @@ export default function LoginPage() {
       const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2))
       const popup = window.open(
         data.auth_url,
-        `Sign in with ${provider}`,
+        'DIA_OAUTH_LOGIN_POPUP',
         `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
       )
       if (!popup) {

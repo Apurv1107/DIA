@@ -81,6 +81,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshUser()
   }, [refreshUser])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'dia_token' || e.key === null) {
+        void refreshUser()
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [refreshUser])
+
   const signUp = useCallback(
     async (email: string, password: string, fullName?: string) => {
       setError(null)
