@@ -1,8 +1,10 @@
-"""HTTP security headers & bounded sliding-window rate-limiting ASGI middleware."""
+"""HTTP security headers, X-Request-ID correlation & bounded sliding-window rate-limiting."""
 
 import os
+import re
 import threading
 import time
+import uuid
 from collections import OrderedDict, deque
 from typing import Deque, Dict, Tuple
 
@@ -12,12 +14,19 @@ from starlette.responses import JSONResponse, Response
 
 from app.core.config import settings
 
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach standard HTTP security headers to every API response."""
+    """Attach standard HTTP security headers and X-Request-ID correlation to every API response."""
 
     async def dispatch(self, request: Request, call_next) -> Response:
+        incoming_id = (request.headers.get("x-request-id") or "").strip()
+        req_id = incoming_id if _SAFE_REQUEST_ID_RE.fullmatch(incoming_id) else uuid.uuid4().hex[:16]
+        request.state.request_id = req_id
+
         response = await call_next(request)
+        response.headers.setdefault("X-Request-ID", req_id)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

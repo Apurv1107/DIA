@@ -149,7 +149,7 @@ def test_execute_endpoint_rejects_oversized_source_payload():
     assert res.status_code in (400, 422)
 
 
-def test_oauth_callback_code_uses_fragment_delivery():
+def test_oauth_callback_uses_url_fragment():
     import inspect
     from app.api import oauth_routes
 
@@ -267,3 +267,20 @@ def test_sm2_adaptive_scheduler_progression():
     assert s3["interval_days"] >= 14 and s3["repetitions"] == 3
     _, reset = compute_sm2_schedule("needs_revision", 2, s3, now)
     assert reset["interval_days"] == 1 and reset["repetitions"] == 0
+
+
+def test_request_id_header_generated_and_propagated():
+    RateLimitMiddleware.reset()
+    r_gen = client.get("/health")
+    assert r_gen.status_code == 200
+    gen_id = r_gen.headers.get("X-Request-ID")
+    assert gen_id and len(gen_id) >= 8
+
+    r_echo = client.get("/health", headers={"X-Request-ID": "req-audit-123"})
+    assert r_echo.status_code == 200
+    assert r_echo.headers.get("X-Request-ID") == "req-audit-123"
+
+    r_unsafe = client.get("/health", headers={"X-Request-ID": "bad id<script>"})
+    assert r_unsafe.status_code == 200
+    safe_id = r_unsafe.headers.get("X-Request-ID")
+    assert safe_id and safe_id != "bad id<script>" and len(safe_id) == 16

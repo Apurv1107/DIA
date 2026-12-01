@@ -75,6 +75,9 @@ export default function RootLayout({
                     <Link href="/explore" className="hover:text-[var(--dia-fg)]">
                       Explore Guides
                     </Link>
+                    <Link href="/visualizers" className="hover:text-[var(--dia-fg)]">
+                      Visualizers
+                    </Link>
                     <Link href="/playground" className="hover:text-[var(--dia-fg)]">
                       Code Editor
                     </Link>
@@ -86,6 +89,9 @@ export default function RootLayout({
                     </Link>
                     <Link href="/cookies" className="hover:text-[var(--dia-fg)]">
                       Cookies &amp; Storage
+                    </Link>
+                    <Link href="/terms" className="hover:text-[var(--dia-fg)]">
+                      Terms
                     </Link>
                   </div>
                 </div>

@@ -4,8 +4,10 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useRef, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
+import { AuthGate } from '@/components/AuthGate'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
+import { useAuth } from '@/hooks/useAuth'
 import {
   AlgorithmVisualizer,
   VisualTrace,
@@ -40,6 +42,7 @@ function getDifficultyBadgeClass(difficulty?: string | null) {
 }
 
 export default function ProblemDetailPage() {
+  const { user, loading: authLoading } = useAuth()
   const params = useParams()
   const router = useRouter()
   const problemId = params.id as string
@@ -83,6 +86,8 @@ export default function ProblemDetailPage() {
   const [saveSuccess, setSaveSuccess] = useState('')
 
   useEffect(() => {
+    if (authLoading || !user) return
+
     async function loadWorkspace() {
       setLoading(true)
       setPageError('')
@@ -126,7 +131,7 @@ export default function ProblemDetailPage() {
     }
 
     loadWorkspace()
-  }, [problemId])
+  }, [problemId, authLoading, user])
 
   function handleSplitMouseDown(e: React.MouseEvent) {
     e.preventDefault()
@@ -153,7 +158,7 @@ export default function ProblemDetailPage() {
 
   function handleUnlockNextHint() {
     setUnlockedHints((prev) => {
-      const next = Math.min(3, prev + 1)
+      const next = Math.min(5, prev + 1)
       setHintCount((hc) => Math.max(hc, next))
       if (recordStatus === 'not_attempted') {
         setRecordStatus('solved_with_hints')
@@ -225,6 +230,17 @@ export default function ProblemDetailPage() {
     } finally {
       setSavingRecord(false)
     }
+  }
+
+  if (authLoading || !user) {
+    return (
+      <AuthGate
+        title="Sign In to Open Your Problem Workspace"
+        description="Unlock AI pattern breakdowns, blurred 3-stage solutions, interactive visualizers, and spaced-repetition tracking for this problem — or try public visualizers without an account."
+      >
+        <div />
+      </AuthGate>
+    )
   }
 
   if (loading) {
@@ -489,22 +505,22 @@ export default function ProblemDetailPage() {
               </MotionCard>
             ) : (
               <>
-                {/* Progressive Socratic Hint Ladder */}
+                {/* 5-Rung Progressive Socratic Hint Ladder */}
                 <MotionCard className="p-6 rounded-2xl">
                   <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
                     <div>
                       <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase text-amber-400 mb-0.5">
                         <Lightbulb className="w-3.5 h-3.5" />
-                        <span>Active Recall Ladder</span>
+                        <span>5-Rung Active Recall Ladder</span>
                       </div>
                       <h2 className="text-base font-bold text-[var(--dia-fg)]">
                         Progressive Socratic Hints
                       </h2>
                       <p className="text-xs text-[var(--dia-muted)] mt-0.5">
-                        Try solving independently first — unlock hints one step at a time ({unlockedHints}/3 unlocked).
+                        Try solving independently first — unlock hints one rung at a time ({unlockedHints}/5 unlocked).
                       </p>
                     </div>
-                    {unlockedHints < 3 && (
+                    {unlockedHints < 5 && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -512,7 +528,7 @@ export default function ProblemDetailPage() {
                         className="border-amber-500/40 text-amber-400 hover:border-amber-400"
                       >
                         <Lightbulb className="w-3.5 h-3.5" />
-                        <span>Unlock Hint {unlockedHints + 1}</span>
+                        <span>Unlock Rung {unlockedHints + 1}</span>
                       </Button>
                     )}
                   </div>
@@ -522,33 +538,50 @@ export default function ProblemDetailPage() {
                       {unlockedHints >= 1 && (
                         <div className="p-3.5 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)] text-sm">
                           <span className="font-mono font-semibold text-xs text-amber-400 block mb-1">
-                            HINT 1 · KEY OBSERVATION
+                            RUNG 1 · KEY OBSERVATION
                           </span>
                           <span className="text-[var(--dia-fg)]">
                             {observations[0] ||
                               probAnalysis.objective ||
-                              'Examine how constraints limit nested loops.'}
+                              'Examine how input constraints restrict brute-force nested loops.'}
                           </span>
                         </div>
                       )}
                       {unlockedHints >= 2 && (
                         <div className="p-3.5 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)] text-sm">
                           <span className="font-mono font-semibold text-xs text-amber-400 block mb-1">
-                            HINT 2 · PATTERN &amp; DATA STRUCTURES
+                            RUNG 2 · PATTERN FAMILY
                           </span>
                           <span className="text-[var(--dia-fg)]">
                             Primary pattern is <strong>{primaryPattern || 'N/A'}</strong>
-                            {Array.isArray(patternInfo.data_structures) &&
-                            patternInfo.data_structures.length > 0
-                              ? ` using ${patternInfo.data_structures.join(', ')}.`
-                              : '.'}
+                            {Array.isArray(patternInfo.secondary_patterns) &&
+                            patternInfo.secondary_patterns.length > 0
+                              ? ` (related: ${patternInfo.secondary_patterns.join(', ')})`
+                              : ''}.
                           </span>
                         </div>
                       )}
                       {unlockedHints >= 3 && (
                         <div className="p-3.5 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)] text-sm">
+                          <span className="font-mono font-semibold text-xs text-amber-400 block mb-1">
+                            RUNG 3 · INVARIANT &amp; DATA STRUCTURES
+                          </span>
+                          <span className="text-[var(--dia-fg)]">
+                            Maintain the core invariant using{' '}
+                            <strong>
+                              {Array.isArray(patternInfo.data_structures) &&
+                              patternInfo.data_structures.length > 0
+                                ? patternInfo.data_structures.join(', ')
+                                : 'standard linear-scan state'}
+                            </strong>
+                            {observations[1] ? ` — ${observations[1]}` : '.'}
+                          </span>
+                        </div>
+                      )}
+                      {unlockedHints >= 4 && (
+                        <div className="p-3.5 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)] text-sm">
                           <span className="font-mono font-semibold text-xs text-amber-400 block mb-1.5">
-                            HINT 3 · ALGORITHM BLUEPRINT
+                            RUNG 4 · STATE TRANSITION &amp; BLUEPRINT
                           </span>
                           {Array.isArray(bestApproachMeta?.algorithm_steps) &&
                           bestApproachMeta.algorithm_steps.length > 0 ? (
@@ -560,6 +593,23 @@ export default function ProblemDetailPage() {
                           ) : (
                             <p className="text-[var(--dia-fg)] text-xs leading-relaxed">
                               {explanationInfo.algorithm_explanation || bestApproachMeta?.description}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {unlockedHints >= 5 && (
+                        <div className="p-3.5 bg-[var(--dia-sub)] rounded-xl border border-[var(--dia-border-subtle)] text-sm space-y-1">
+                          <span className="font-mono font-semibold text-xs text-amber-400 block">
+                            RUNG 5 · EDGE CASES &amp; COMPLEXITY CHECK
+                          </span>
+                          {complexityInfo.constraint_compatibility && (
+                            <p className="text-xs text-[var(--dia-fg)]">
+                              {complexityInfo.constraint_compatibility}
+                            </p>
+                          )}
+                          {edgeCases.length > 0 && (
+                            <p className="text-xs text-[var(--dia-muted)]">
+                              Verify boundaries: {edgeCases.slice(0, 3).join(' · ')}. Ready for full code below!
                             </p>
                           )}
                         </div>

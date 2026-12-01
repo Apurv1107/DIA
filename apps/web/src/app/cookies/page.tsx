@@ -37,6 +37,12 @@ const STORAGE_AUDIT = [
     purpose: 'Pairs 127.0.0.1:47821 OS Kernel securely and remembers explicit Disconnect choice.',
     category: 'Strictly Necessary (Kernel Bridge Only)',
   },
+  {
+    key: 'dia_consent_v1',
+    type: 'localStorage',
+    purpose: 'Stores your explicit opt-in consent before sending code to the third-party Wandbox cloud compiler.',
+    category: 'Functional / Privacy Preference',
+  },
 ]
 
 export default function CookiesPage() {

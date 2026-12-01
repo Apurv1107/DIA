@@ -1,10 +1,10 @@
 # DIA (DSA Intelligence Agent) — Comprehensive Audit & Next-Phase Recommendations
 
-> **Audit Date:** 2026-12-02 (Updated Post-Remediation & Live Verification)  
+> **Audit Date:** 2026-12-02 (Updated Post-Remediation, Audit Cleanup & Live Verification)  
 > **Environments Verified Live:**
 > - **Frontend:** `https://dia-three-gray.vercel.app` (Next.js 14.2.35 App Router — `dpl_CnZ1NAY3uSXDEHPrcwiegrXNAaev`, `0` runtime errors in past 24h)
-> - **Backend API:** `https://dia-api-7lpq.onrender.com` (FastAPI behind Cloudflare / Render Docker — `/health` `200 OK` in `420ms`)
-> - **Repository Ground Truth:** `Apurv1107/DIA` (`main` @ `38b8b51` via **PR #10**)
+> - **Backend API:** `https://dia-api-7lpq.onrender.com` (FastAPI behind Cloudflare / Render Docker — `/health` `200 OK` with `X-Request-ID` correlation)
+> - **Repository Ground Truth:** `Apurv1107/DIA` (`main` @ `38b8b51` + post-audit cleanup PR)
 
 ---
 
@@ -23,11 +23,13 @@ Following our initial live audit, we implemented **all 3 P0 critical security fi
 | **`/playground` Chrome Console Errors** | PNA `loopback` CORS `net::ERR_FAILED` | **`0` console / page errors** | Live Playwright desktop audit |
 | **Mobile Sticky `<nav>` Height (`390×844`)** | `163px` (`19.3%` of screen height) | **`48px`** (`-70.5%`, hamburger drawer) | Live Playwright mobile (`390×844`) |
 | **SEO / PWA Assets (`/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/icon.svg`)** | All **`HTTP 404`** | All **`HTTP 200`** & Edge-cached | Live HTTP + Next build (`○ Static`) |
-| **Public Zero-Login Pages (`/explore`, `/cheatsheets`, `/privacy`, `/cookies`)** | None (`0` routes) | All **`HTTP 200`**, `0` overflow | Live Playwright desktop + mobile |
-| **Login & Register Semantic `<h1>`** | Missing (`h1 === ""`) | Present (`Sign in to DIA` / `Create DIA Account`) | Live Playwright DOM inspection |
+| **Public Zero-Login Pages (`/explore`, `/visualizers`, `/cheatsheets`, `/privacy`, `/cookies`, `/terms`)** | None (`0` routes) | All **`HTTP 200`**, `0` overflow (`4` live local visual engines on `/visualizers`) | Live Playwright + HTTP + Next build |
+| **Login & Register Semantic `<h1>` + Edge Caching** | Missing (`h1 === ""`), `force-dynamic` | Present + **Static (`○`)** + legal footer links | Live Playwright DOM + Next build |
+| **Wandbox Cloud Compiler Consent Gate** | Auto-enabled (`true`) without explicit gate | **Explicit opt-in (`false` default)** persisted in `dia_consent_v1` | Code audit + `/cookies` disclosure |
+| **API Request Correlation (`X-Request-ID`)** | None | **Safe `X-Request-ID` echoed/generated** on all API responses | Pytest + Live `GET /health` headers |
 | **Instant Demo Isolation & Tour** | Shared mutable `demo@example.com` row | **Unique `demo_<hex>@demo.dia.local`**, starter problem + **`OnboardingTour`** | Live Playwright demo flow (`5.07s`) |
 | **Short Password Rejection (`7 chars`)** | Accepted (`min_length=6`) | **`HTTP 422`** with valid CORS headers | Live `POST /auth/register` probe |
-| **Pytest Schema/Deprecations Warnings** | `9` warnings (`on_event`, Pydantic v1, SA 2.0) | **`1` minor Starlette warning** (`0` app warnings) | Local pytest (`36 passed` / `30 passed`) |
+| **Pytest Schema/Deprecations Warnings** | `9` warnings (`on_event`, Pydantic v1, SA 2.0) | **`0` warnings** (`38 passed, 1 deselected` — only true live LLM test skipped; `pytest.ini` configured) | Local pytest (`-k "not live" -v`) |
 
 ### 1.2 Priority Status Matrix
 
@@ -36,19 +38,19 @@ Following our initial live audit, we implemented **all 3 P0 critical security fi
 | **P0** | Security | Cross-tenant IDOR in `/analyze` & `/solutions` + unfiltered `list_analyses` | ✅ **Verified** | `apps/api/app/api/routes.py`, `schemas/` |
 | **P0** | Security | Rate-limiter `CF-Connecting-IP`/rightmost XFF, bounded `OrderedDict`, `CORSMiddleware` outermost & `OPTIONS` bypass | ✅ **Verified** | `apps/api/app/core/rate_limit.py`, `main.py` |
 | **P0** | Security / DoS | Bounded `count_range <= 500` & `count * max_len <= 25,000` on `/testing/randomized` | ✅ **Verified** | `apps/api/app/testing/router.py` |
-| **P1** | Testing / UX | `<AuthGate>` stops empty shells & `10 × 401` calls | ✅ **Verified Live** | `AuthGate.tsx`, `AuthProvider.tsx`, protected pages |
+| **P1** | Testing / UX | `<AuthGate>` stops empty shells & `10 × 401` calls across `/dashboard`, `/problems`, `/problems/[id]`, `/platforms`, `/revisions`, `/analytics` | ✅ **Verified Live** | `AuthGate.tsx`, `AuthProvider.tsx`, protected pages |
 | **P1** | Testing / UX | Skip unprompted `127.0.0.1:47821/health` probe without saved token | ✅ **Verified Live** | `apps/web/src/lib/codeRunner.ts` |
 | **P1** | Testing / Data | Isolated ephemeral `POST /api/v1/auth/demo-session` with starter walkthrough | ✅ **Verified Live** | `auth_routes.py`, `AuthProvider.tsx` |
 | **P1** | Testing / Ext | Chrome Extension defaults to production `https://dia-api-7lpq.onrender.com` & auto-detects origin | ✅ **Verified** | `apps/extension/background.js`, `dia_bridge.js`, `platform_routes.py` |
 | **P1** | Mobile Web UX | Sticky mobile `<nav>` compacted from `163px` to **`48px`** + drawer | ✅ **Verified Live** | `apps/web/src/components/Navbar.tsx` |
 | **P1** | Security | Non-forgeable `companion_extension` tier separated from official server AC verification | ✅ **Verified** | `apps/api/app/api/platform_routes.py` |
 | **P1** | Security | JWT `jti` revocation on `/auth/logout`, `/auth/refresh` endpoint, & `min_length=8` passwords | ✅ **Verified** | `core/auth.py`, `auth_routes.py` *(Nonce CSP + `HttpOnly` refresh cookie moved to V5)* |
-| **P1** | Security | Production Swagger `/docs`, `/redoc`, `/openapi.json` disabled (`HTTP 404`) | ✅ **Verified Live** | `apps/api/app/main.py` |
-| **P1** | Compliance | `/privacy`, `/cookies`, `GET /auth/export`, `DELETE /auth/me`, `PATCH /auth/privacy` | ✅ **Verified Live** | `auth_routes.py`, `privacy/page.tsx`, `cookies/page.tsx` |
-| **P1** | Growth | 5-step `OnboardingTour` on `/dashboard` + unauthenticated `/explore` & `/cheatsheets` | ✅ **Verified Live** | `OnboardingTour.tsx`, `explore/page.tsx`, `cheatsheets/page.tsx` |
+| **P1** | Security | Production Swagger `/docs`, `/redoc`, `/openapi.json` disabled (`HTTP 404`) + `X-Request-ID` header | ✅ **Verified Live** | `apps/api/app/main.py`, `apps/api/app/core/rate_limit.py` |
+| **P1** | Compliance | `/privacy`, `/cookies`, `/terms`, Wandbox `dia_consent_v1` opt-in, `GET /auth/export`, `DELETE /auth/me`, `PATCH /auth/privacy` | ✅ **Verified Live** | `auth_routes.py`, `privacy/page.tsx`, `cookies/page.tsx`, `terms/page.tsx` |
+| **P1** | Growth | 5-step `OnboardingTour` + unauthenticated `/explore`, `/visualizers`, & `/cheatsheets` | ✅ **Verified Live** | `OnboardingTour.tsx`, `explore/page.tsx`, `visualizers/page.tsx`, `cheatsheets/page.tsx` |
 | **P2** | Security / Privacy | Sanitized `LLMError` messages + `portfolio_public` toggle + non-email fallback | ✅ **Verified** | `routes.py`, `platform_routes.py` *(OIDC JWKS check moved to V5)* |
-| **P2** | Perf / SEO | Removed root `force-dynamic`; added `/icon.svg`, `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest` | ✅ **Verified Live** | `layout.tsx`, `robots.ts`, `sitemap.ts`, `manifest.ts` |
-| **P2** | DSA Agent | Adaptive SM-2 scheduler, `POST /problems/{id}/review-code`, Stress Test & Big-O Profiler IDE tabs, 5-Rung Hint Ladder | ✅ **Verified** | `routes.py`, `CodeEditorWorkspace.tsx`, `explore/page.tsx` |
+| **P2** | Perf / SEO | Removed `force-dynamic` on root, `/login`, `/register`; added `/icon.svg`, `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest` | ✅ **Verified Live** | `layout.tsx`, `robots.ts`, `sitemap.ts`, `manifest.ts` |
+| **P2** | DSA Agent | Adaptive SM-2 scheduler, `POST /problems/{id}/review-code`, Stress Test & Big-O Profiler IDE tabs, **5-Rung Socratic Hint Ladder** on both `/explore` & `/problems/[id]` | ✅ **Verified** | `routes.py`, `CodeEditorWorkspace.tsx`, `explore/page.tsx`, `problems/[id]/page.tsx` |
 
 ---
 
@@ -217,6 +219,7 @@ Live Playwright inspection on `https://dia-three-gray.vercel.app` confirmed **ze
 | **`localStorage`** | `dia_code_<scope>_<lang>` | Auto-saves unsent user code drafts in Monaco editor | **Functional Preference** | Persistent until Reset |
 | **`localStorage`** | `dia_local_runner_token` | Stores ephemeral pairing secret for `127.0.0.1:47821` OS kernel | **Strictly Necessary (User-Triggered)** | Cleared on Disconnect Kernel |
 | **`localStorage`** | `dia_kernel_disconnected` | Prevents auto-probing OS kernel on reload after manual Disconnect | **Functional Preference** | Cleared on Connect Kernel |
+| **`localStorage`** | `dia_consent_v1` | Remembers explicit opt-in consent before transmitting code to Wandbox cloud fallback | **Functional Preference** | Persistent |
 | **Extension Storage** | `diaToken`, `dia_pending_submit` | Holds DIA JWT & staged code for 1-click judge tab auto-fill | **Strictly Necessary (Extension Only)** | Persistent / cleared post-submit |
 | **Third-Party Tracking** | *None* | Zero GA4, Meta Pixel, PostHog, Hotjar, or Ad cookies detected | **None** | N/A |
 

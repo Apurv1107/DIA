@@ -1,7 +1,5 @@
 'use client'
 
-export const dynamic = 'force-dynamic'
-
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/Button'
@@ -203,6 +201,14 @@ export default function RegisterPage() {
             <Link href="/login" className="text-[var(--dia-accent)] hover:underline font-medium">
               Sign in
             </Link>
+          </p>
+          <p className="mt-3 pt-3 border-t border-[var(--dia-border-subtle)] text-center text-[11px] font-mono text-[var(--dia-muted)]">
+            By signing up you agree to our{' '}
+            <Link href="/terms" className="hover:text-[var(--dia-fg)]">Terms</Link>
+            {' · '}
+            <Link href="/privacy" className="hover:text-[var(--dia-fg)]">Privacy</Link>
+            {' · '}
+            <Link href="/cookies" className="hover:text-[var(--dia-fg)]">Cookies</Link>
           </p>
         </MotionCard>
       </div>

@@ -202,13 +202,24 @@ export function CodeEditorWorkspace({
   const [osTab, setOsTab] = useState<'windows' | 'posix'>('windows')
   const [extDetectedId, setExtDetectedId] = useState<string | undefined>(undefined)
   const [copiedCmd, setCopiedCmd] = useState(false)
-  const [allowCloudFallback, setAllowCloudFallback] = useState(true)
+  const [allowCloudFallback, setAllowCloudFallback] = useState(false)
 
-  // Detect host OS once for default installer tab
+  // Detect host OS & persisted Wandbox cloud consent once
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
       const ua = navigator.userAgent.toLowerCase()
       setOsTab(ua.includes('win') ? 'windows' : 'posix')
+    }
+    try {
+      const rawConsent = window.localStorage.getItem('dia_consent_v1')
+      if (rawConsent) {
+        const parsed = JSON.parse(rawConsent)
+        if (typeof parsed?.cloudCompiler === 'boolean') {
+          setAllowCloudFallback(parsed.cloudCompiler)
+        }
+      }
+    } catch {
+      // ignore malformed storage
     }
   }, [])
 
@@ -993,13 +1004,29 @@ export function CodeEditorWorkspace({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 text-[var(--dia-muted)] cursor-pointer select-none">
+                <label className="inline-flex items-start gap-2 text-[var(--dia-muted)] cursor-pointer select-none max-w-xl leading-relaxed">
                   <input
                     type="checkbox"
+                    className="mt-0.5"
                     checked={allowCloudFallback}
-                    onChange={(e) => setAllowCloudFallback(e.target.checked)}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                      setAllowCloudFallback(next)
+                      try {
+                        const prevRaw = window.localStorage.getItem('dia_consent_v1')
+                        const prev = prevRaw ? JSON.parse(prevRaw) : {}
+                        window.localStorage.setItem(
+                          'dia_consent_v1',
+                          JSON.stringify({ ...prev, cloudCompiler: next })
+                        )
+                      } catch {
+                        // ignore storage failure
+                      }
+                    }}
                   />
-                  <span>Allow Cloud Compiler fallback for C / C++ / Rust / Java when Local Kernel is off</span>
+                  <span>
+                    Allow third-party Wandbox Cloud Compiler fallback (explicit opt-in — sends code &amp; stdin externally; keep off for confidential code or pair your Local OS Kernel)
+                  </span>
                 </label>
 
                 <details className="text-[11px] text-[var(--dia-muted)]">

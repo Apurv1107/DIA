@@ -11,6 +11,7 @@ import {
   BookOpen,
   Code2,
   Compass,
+  Cpu,
   Flame,
   LayoutDashboard,
   Link2,
@@ -33,6 +34,7 @@ export function Navbar() {
   const authedNavItems = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/problems', label: 'Problems', icon: Compass },
+    { href: '/visualizers', label: 'Visualizers', icon: Cpu },
     { href: '/playground', label: 'Code Editor', icon: Code2 },
     { href: '/explore', label: 'Explore', icon: Sparkles },
     { href: '/cheatsheets', label: 'Cheat Sheets', icon: BookOpen },
@@ -43,6 +45,7 @@ export function Navbar() {
 
   const publicNavItems = [
     { href: '/explore', label: 'Explore', icon: Sparkles },
+    { href: '/visualizers', label: 'Visualizers', icon: Cpu },
     { href: '/playground', label: 'Code Editor', icon: Code2 },
     { href: '/cheatsheets', label: 'Cheat Sheets', icon: BookOpen },
   ]

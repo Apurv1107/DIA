@@ -91,6 +91,7 @@ export function AlgorithmVisualizer({
   stepIdx: controlledStepIdx,
   onStepIdxChange,
   externalPauseSignal = 0,
+  readOnlyLocal = false,
 }: {
   problemId: string
   trace?: VisualTrace | null
@@ -98,6 +99,7 @@ export function AlgorithmVisualizer({
   stepIdx?: number
   onStepIdxChange?: (idx: number) => void
   externalPauseSignal?: number
+  readOnlyLocal?: boolean
 }) {
   const [internalTrace, setInternalTrace] = useState<VisualTrace | null>(controlledTrace || null)
   const [internalStepIdx, setInternalStepIdx] = useState(0)
@@ -381,15 +383,17 @@ export function AlgorithmVisualizer({
             />
             Quiz Checkpoints
           </label>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => runSimulation({ force: true })}
-            className="text-xs"
-          >
-            Regenerate
-          </Button>
+          {!readOnlyLocal && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => runSimulation({ force: true })}
+              className="text-xs"
+            >
+              Regenerate
+            </Button>
+          )}
         </div>
       </div>
 
@@ -913,26 +917,28 @@ export function AlgorithmVisualizer({
         </div>
 
         {/* Custom Input Playground */}
-        <div className="pt-2.5 border-t border-[var(--dia-border-subtle)] flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            name="custom_simulation_input"
-            value={customInput}
-            onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="Try your own test input (e.g., nums = [3, 2, 4], target = 6 or custom graph edges)..."
-            className="flex-1 px-3 py-1.5 border border-[var(--dia-border)] rounded-lg text-xs font-mono outline-none focus:border-[var(--dia-accent)]"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!customInput.trim() || loading}
-            onClick={() => runSimulation({ custom: customInput })}
-            className="shrink-0"
-          >
-            Simulate Custom Input
-          </Button>
-        </div>
+        {!readOnlyLocal && (
+          <div className="pt-2.5 border-t border-[var(--dia-border-subtle)] flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              name="custom_simulation_input"
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              placeholder="Try your own test input (e.g., nums = [3, 2, 4], target = 6 or custom graph edges)..."
+              className="flex-1 px-3 py-1.5 border border-[var(--dia-border)] rounded-lg text-xs font-mono outline-none focus:border-[var(--dia-accent)]"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!customInput.trim() || loading}
+              onClick={() => runSimulation({ custom: customInput })}
+              className="shrink-0"
+            >
+              Simulate Custom Input
+            </Button>
+          </div>
+        )}
 
         {error && (
           <p className="text-xs text-rose-400 bg-rose-500/10 p-2 rounded-lg border border-rose-500/30">
