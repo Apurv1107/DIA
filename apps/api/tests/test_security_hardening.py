@@ -288,7 +288,8 @@ def test_request_id_header_generated_and_propagated():
 
 def test_oauth_callback_errors_route_to_oauth_callback_page():
     RateLimitMiddleware.reset()
-    res = client.get("/api/v1/oauth/google/callback?error=access_denied", follow_redirects=False)
+    with _override_db_none():
+        res = client.get("/api/v1/oauth/google/callback?error=access_denied", follow_redirects=False)
     assert res.status_code in (302, 307)
     loc = res.headers.get("location", "")
     assert "/oauth/callback?" in loc
