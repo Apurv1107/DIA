@@ -115,6 +115,15 @@ def _read_session_state() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _clear_session_state() -> None:
+    try:
+        spath = _session_file_path()
+        if spath.exists():
+            spath.unlink()
+    except OSError:
+        pass
+
+
 def _is_windows_store_stub(path_str: Optional[str]) -> bool:
     if not path_str or os.name != "nt":
         return False
@@ -423,6 +432,18 @@ class RunnerHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": str(exc)})
                 return
             self._send_json(200, {"ok": True, "rotated": True})
+            return
+
+        if path == "/shutdown":
+            self._drain_bounded_body(4096)
+            token = self.headers.get("X-DIA-Runner-Token", "")
+            active_token = get_session_token()
+            if not secrets.compare_digest(token, active_token):
+                self._send_json(401, {"error": "Invalid X-DIA-Runner-Token"})
+                return
+            _clear_session_state()
+            self._send_json(200, {"ok": True, "shutdown": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
 
         if path != "/run":

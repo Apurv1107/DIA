@@ -9,7 +9,9 @@ import {
   buildJudgeSubmitUrl,
   CodeRunResult,
   connectLocalKernelOneClick,
+  disconnectLocalKernel,
   EditorLanguage,
+  KERNEL_DISCONNECTED_STORAGE_KEY,
   KERNEL_TOKEN_STORAGE_KEY,
   KernelConnectionMode,
   probeAnyLocalKernel,
@@ -29,6 +31,7 @@ import {
   Send,
   Sparkles,
   Terminal,
+  Unplug,
 } from 'lucide-react'
 
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
@@ -172,6 +175,7 @@ export function CodeEditorWorkspace({
   const [kernelMode, setKernelMode] = useState<KernelConnectionMode>('none')
   const [runnerConnected, setRunnerConnected] = useState<string[]>([])
   const [connectingKernel, setConnectingKernel] = useState(false)
+  const [disconnectingKernel, setDisconnectingKernel] = useState(false)
   const [showSetupGuide, setShowSetupGuide] = useState(false)
   const [osTab, setOsTab] = useState<'windows' | 'posix'>('windows')
   const [extDetectedId, setExtDetectedId] = useState<string | undefined>(undefined)
@@ -199,8 +203,19 @@ export function CodeEditorWorkspace({
       if (spec) setCode(spec.starter)
     }
 
+    const userDisconnected = window.localStorage.getItem(KERNEL_DISCONNECTED_STORAGE_KEY) === '1'
+    if (document.documentElement.dataset.diaExtensionId) {
+      setExtDetectedId(document.documentElement.dataset.diaExtensionId)
+    }
+    if (userDisconnected) {
+      setKernelMode('none')
+      setRunnerConnected([])
+      return
+    }
+
     let cancelled = false
     const runProbe = async () => {
+      if (window.localStorage.getItem(KERNEL_DISCONNECTED_STORAGE_KEY) === '1') return
       const st = await probeAnyLocalKernel(savedTok)
       if (cancelled) return
       setKernelMode(st.mode)
@@ -275,6 +290,19 @@ export function CodeEditorWorkspace({
     }
   }
 
+  async function handleDisconnectKernel() {
+    setDisconnectingKernel(true)
+    try {
+      await disconnectLocalKernel(kernelMode === 'loopback' ? runnerToken : undefined)
+      setKernelMode('none')
+      setRunnerConnected([])
+      setRunnerToken('')
+      setShowSetupGuide(false)
+    } finally {
+      setDisconnectingKernel(false)
+    }
+  }
+
   async function handleRun() {
     setRunning(true)
     setActiveConsoleTab('output')
@@ -283,8 +311,9 @@ export function CodeEditorWorkspace({
         language,
         sourceCode: code,
         stdin,
-        localRunnerToken: runnerToken,
+        localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
         allowCloudFallback,
+        preferNativePipe: kernelMode === 'native-pipe',
       })
       setRunResult(res)
     } finally {
@@ -436,6 +465,21 @@ export function CodeEditorWorkspace({
                 : 'Connect Kernel'}
             </span>
           </Button>
+
+          {kernelMode !== 'none' && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="disconnect-kernel-btn"
+              disabled={disconnectingKernel}
+              onClick={handleDisconnectKernel}
+              title="Disconnect Local OS Kernel and switch back to browser runtime"
+              className="border-rose-500/40 text-rose-400 hover:bg-rose-500/10 hover:border-rose-500"
+            >
+              <Unplug className="w-3.5 h-3.5" />
+              <span>{disconnectingKernel ? 'Disconnecting...' : 'Disconnect'}</span>
+            </Button>
+          )}
 
           <Button
             variant="primary"
@@ -635,18 +679,33 @@ export function CodeEditorWorkspace({
                   </span>
                 </div>
 
-                <Button
-                  variant={kernelMode !== 'none' ? 'outline' : 'primary'}
-                  size="sm"
-                  disabled={connectingKernel}
-                  onClick={handleOneClickConnectKernel}
-                >
-                  {connectingKernel
-                    ? 'Waking OS Kernel...'
-                    : kernelMode !== 'none'
-                    ? 'Refresh Kernel Status'
-                    : 'Connect Local Kernel (1-Click)'}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant={kernelMode !== 'none' ? 'outline' : 'primary'}
+                    size="sm"
+                    disabled={connectingKernel}
+                    onClick={handleOneClickConnectKernel}
+                  >
+                    {connectingKernel
+                      ? 'Waking OS Kernel...'
+                      : kernelMode !== 'none'
+                      ? 'Refresh Kernel Status'
+                      : 'Connect Local Kernel (1-Click)'}
+                  </Button>
+
+                  {kernelMode !== 'none' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={disconnectingKernel}
+                      onClick={handleDisconnectKernel}
+                      className="border-rose-500/40 text-rose-400 hover:bg-rose-500/10 hover:border-rose-500"
+                    >
+                      <Unplug className="w-3.5 h-3.5" />
+                      <span>{disconnectingKernel ? 'Disconnecting...' : 'Disconnect Kernel'}</span>
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {runnerConnected.length > 0 && (
@@ -773,7 +832,14 @@ export function CodeEditorWorkspace({
                       placeholder="Paste X-DIA-Runner-Token..."
                       className="px-2.5 py-1 rounded-lg border border-[var(--dia-border)] font-mono text-xs min-w-[220px]"
                     />
-                    <Button variant="outline" size="sm" onClick={probeLocalRunner}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        window.localStorage.removeItem(KERNEL_DISCONNECTED_STORAGE_KEY)
+                        void probeLocalRunner()
+                      }}
+                    >
                       Verify Token
                     </Button>
                   </div>

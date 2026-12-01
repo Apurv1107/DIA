@@ -173,3 +173,36 @@ def test_native_messaging_stdio_pipe_health_and_run():
     assert run_resp["status"] == "success"
     assert run_resp["engine"] == "Native OS Kernel (Extension Pipe)"
     assert run_resp["stdout"].strip() == "42"
+
+
+def test_loopback_authenticated_shutdown_endpoint():
+    runner = _load_runner_module()
+    tok = "ShutdownToken_1234567890abcdef"
+    runner.set_session_token(tok)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), runner.RunnerHandler)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+
+    try:
+        base = f"http://127.0.0.1:{port}"
+        bad = httpx.post(
+            f"{base}/shutdown",
+            headers={"X-DIA-Runner-Token": "wrong-token-12345678"},
+            json={},
+        )
+        assert bad.status_code == 401
+
+        ok = httpx.post(
+            f"{base}/shutdown",
+            headers={"X-DIA-Runner-Token": tok},
+            json={},
+        )
+        assert ok.status_code == 200
+        assert ok.json() == {"ok": True, "shutdown": True}
+
+        t.join(timeout=2.0)
+        assert not t.is_alive(), "Runner HTTP thread failed to shut down"
+    finally:
+        server.server_close()
