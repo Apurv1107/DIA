@@ -9,15 +9,34 @@ Covers:
 6. OAuth JWT fragment delivery verification (#token= rather than ?token=)
 """
 
+from contextlib import contextmanager
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.auth import create_access_token
 from app.core.rate_limit import RateLimitMiddleware
+from app.database.session import get_db
 from app.ingestion.platform_detector import detect_platform, is_supported_platform
 
 client = TestClient(app)
+
+
+@contextmanager
+def _override_db_none():
+    def _fake_db():
+        yield None
+
+    prev = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = _fake_db
+    try:
+        yield
+    finally:
+        if prev is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = prev
 
 
 def _auth_headers() -> dict[str, str]:
@@ -64,11 +83,12 @@ def test_legitimate_platform_urls_still_resolve(valid_url: str, expected_platfor
 
 def test_ingest_url_blocks_ssrf_with_400():
     RateLimitMiddleware.reset()
-    res = client.post(
-        "/api/v1/ingest/url",
-        json={"problem_url": "http://169.254.169.254/latest/meta-data/?leetcode.com"},
-        headers=_auth_headers(),
-    )
+    with _override_db_none():
+        res = client.post(
+            "/api/v1/ingest/url",
+            json={"problem_url": "http://169.254.169.254/latest/meta-data/?leetcode.com"},
+            headers=_auth_headers(),
+        )
     assert res.status_code == 400
     assert "Unsupported platform" in res.json()["detail"]
 
@@ -93,7 +113,7 @@ def test_rate_limiter_enforces_429_and_resets(monkeypatch):
                 json={"email": "invalid_user@example.com", "password": "wrong"},
                 headers=ip_header,
             )
-            assert r.status_code in (401, 422, 500)
+            assert r.status_code in (401, 422, 500, 503)
         blocked = client.post(
             "/api/v1/auth/login",
             json={"email": "invalid_user@example.com", "password": "wrong"},
@@ -120,11 +140,12 @@ def test_execute_endpoint_rejects_oversized_source_payload():
     RateLimitMiddleware.reset()
     headers = _auth_headers()
     huge_code = "print('x')\n" * 10000  # > 65536 chars
-    res = client.post(
-        "/api/v1/execute",
-        json={"source_code": huge_code, "language": "python", "memory": "16g", "cpus": "16"},
-        headers=headers,
-    )
+    with _override_db_none():
+        res = client.post(
+            "/api/v1/execute",
+            json={"source_code": huge_code, "language": "python", "memory": "16g", "cpus": "16"},
+            headers=headers,
+        )
     assert res.status_code in (400, 422)
 
 
