@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
@@ -35,6 +35,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [formError, setFormError] = useState('')
   const [oauthBusy, setOauthBusy] = useState<string | null>(null)
+  const oauthCompletedRef = useRef(false)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -46,12 +47,18 @@ export default function LoginPage() {
     const handleOAuthComplete = async (data: {
       type?: string
       token?: string | null
+      refreshToken?: string | null
       error?: string | null
     }) => {
       if (data?.type !== 'DIA_OAUTH_POPUP_COMPLETE') return
+      if (oauthCompletedRef.current) return
+      oauthCompletedRef.current = true
       setOauthBusy(null)
       if (data.token) {
         localStorage.setItem('dia_token', data.token)
+        if (data.refreshToken) {
+          localStorage.setItem('dia_refresh_token', data.refreshToken)
+        }
         await refreshUser()
         router.replace('/dashboard')
       } else if (data.error) {
@@ -103,6 +110,7 @@ export default function LoginPage() {
   async function handleOAuthLogin(provider: string) {
     setFormError('')
     setOauthBusy(provider)
+    oauthCompletedRef.current = false
     try {
       const data = await get<{ auth_url: string }>(`/api/v1/oauth/${provider}/url?mode=login`)
       const width = 520

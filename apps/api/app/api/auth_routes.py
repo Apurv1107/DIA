@@ -69,13 +69,13 @@ class UserResponse(BaseModel):
     full_name: str | None = None
     created_at: str
     portfolio_public: bool = True
-    allow_cloud_compiler: bool = True
+    allow_cloud_compiler: bool = False
     onboarding_completed_at: str | None = None
     is_demo: bool = False
 
 
 def _seed_starter_problem_for_user(db: DbSession, user_id: Any) -> None:
-    """Seed one starter problem with pre-built Brute->Better->Optimal + VisualTrace for instant exploration."""
+    """Seed one starter problem with v2 Brute->Better->Optimal analysis, Solutions, and VisualTrace."""
     starter = Problem(
         user_id=user_id,
         title="11. Container With Most Water (Starter Walkthrough)",
@@ -87,10 +87,119 @@ def _seed_starter_problem_for_user(db: DbSession, user_id: Any) -> None:
             "with the x-axis form a container, such that the container contains the most water."
         ),
         difficulty="medium",
+        constraints=["2 <= height.length <= 10^5", "0 <= height[i] <= 10^4"],
+        examples=[{"input": "height = [1,8,6,2,5,4,8,3,7]", "output": "49"}],
         tags=["two-pointers", "greedy", "array"],
     )
     db.add(starter)
     db.flush()
+
+    brute_py = (
+        "def max_area(height: list[int]) -> int:\n"
+        "    best = 0\n"
+        "    n = len(height)\n"
+        "    for i in range(n):\n"
+        "        for j in range(i + 1, n):\n"
+        "            best = max(best, min(height[i], height[j]) * (j - i))\n"
+        "    return best\n"
+    )
+    brute_cpp = (
+        "#include <algorithm>\n#include <vector>\nusing namespace std;\n"
+        "int maxArea(vector<int>& h) {\n"
+        "    int best = 0, n = (int)h.size();\n"
+        "    for (int i = 0; i < n; ++i) {\n"
+        "        for (int j = i + 1; j < n; ++j) {\n"
+        "            best = max(best, min(h[i], h[j]) * (j - i));\n"
+        "        }\n"
+        "    }\n"
+        "    return best;\n"
+        "}\n"
+    )
+    brute_rust = (
+        "pub fn max_area(h: &[i32]) -> i32 {\n"
+        "    let mut best = 0;\n"
+        "    for i in 0..h.len() {\n"
+        "        for j in (i + 1)..h.len() {\n"
+        "            best = best.max(h[i].min(h[j]) * (j - i) as i32);\n"
+        "        }\n"
+        "    }\n"
+        "    best\n"
+        "}\n"
+    )
+
+    better_py = (
+        "def max_area(height: list[int]) -> int:\n"
+        "    bars = sorted(((h, i) for i, h in enumerate(height)), reverse=True)\n"
+        "    lo, hi, best = len(height), -1, 0\n"
+        "    for h, idx in bars:\n"
+        "        lo = min(lo, idx)\n"
+        "        hi = max(hi, idx)\n"
+        "        best = max(best, h * max(idx - lo, hi - idx))\n"
+        "    return best\n"
+    )
+    better_cpp = (
+        "#include <algorithm>\n#include <utility>\n#include <vector>\nusing namespace std;\n"
+        "int maxArea(vector<int>& h) {\n"
+        "    vector<pair<int, int>> bars;\n"
+        "    for (int i = 0; i < (int)h.size(); ++i) bars.push_back({h[i], i});\n"
+        "    sort(bars.rbegin(), bars.rend());\n"
+        "    int lo = (int)h.size(), hi = -1, best = 0;\n"
+        "    for (auto& [val, idx] : bars) {\n"
+        "        lo = min(lo, idx);\n"
+        "        hi = max(hi, idx);\n"
+        "        best = max(best, val * max(idx - lo, hi - idx));\n"
+        "    }\n"
+        "    return best;\n"
+        "}\n"
+    )
+    better_rust = (
+        "pub fn max_area(h: &[i32]) -> i32 {\n"
+        "    let mut bars: Vec<(i32, usize)> = h.iter().enumerate().map(|(i, &v)| (v, i)).collect();\n"
+        "    bars.sort_by(|a, b| b.0.cmp(&a.0));\n"
+        "    let (mut lo, mut hi, mut best) = (h.len() as isize, -1isize, 0);\n"
+        "    for (val, idx) in bars {\n"
+        "        let idx_i = idx as isize;\n"
+        "        lo = lo.min(idx_i);\n"
+        "        hi = hi.max(idx_i);\n"
+        "        best = best.max(val * (idx_i - lo).max(hi - idx_i) as i32);\n"
+        "    }\n"
+        "    best\n"
+        "}\n"
+    )
+
+    optimal_py = (
+        "def max_area(height: list[int]) -> int:\n"
+        "    l, r = 0, len(height) - 1\n"
+        "    best = 0\n"
+        "    while l < r:\n"
+        "        best = max(best, min(height[l], height[r]) * (r - l))\n"
+        "        if height[l] < height[r]:\n"
+        "            l += 1\n"
+        "        else:\n"
+        "            r -= 1\n"
+        "    return best\n"
+    )
+    optimal_cpp = (
+        "#include <algorithm>\n#include <vector>\nusing namespace std;\n"
+        "int maxArea(vector<int>& h) {\n"
+        "    int l = 0, r = (int)h.size() - 1, best = 0;\n"
+        "    while (l < r) {\n"
+        "        best = max(best, min(h[l], h[r]) * (r - l));\n"
+        "        if (h[l] < h[r]) ++l; else --r;\n"
+        "    }\n"
+        "    return best;\n"
+        "}\n"
+    )
+    optimal_rust = (
+        "pub fn max_area(h: &[i32]) -> i32 {\n"
+        "    let (mut l, mut r, mut best) = (0usize, h.len() - 1, 0);\n"
+        "    while l < r {\n"
+        "        best = best.max(h[l].min(h[r]) * (r - l) as i32);\n"
+        "        if h[l] < h[r] { l += 1; } else { r -= 1; }\n"
+        "    }\n"
+        "    best\n"
+        "}\n"
+    )
 
     starter_analysis = ProblemAnalysis(
         problem_id=starter.id,
@@ -99,74 +208,175 @@ def _seed_starter_problem_for_user(db: DbSession, user_id: Any) -> None:
         provider="dia",
         prompt_version="v4",
         analysis={
-            "objective": "Maximize min(height[L], height[R]) * (R - L) over pairs 0 <= L < R < n.",
-            "detected_pattern": "Two Pointers (Converging Boundary Pruning)",
-            "brute_force": {
-                "approach": "Try every pair (i, j) with nested loops.",
-                "time_complexity": "O(n^2)",
-                "space_complexity": "O(1)",
-                "python_code": (
-                    "def max_area(height: list[int]) -> int:\n"
-                    "    best = 0\n"
-                    "    n = len(height)\n"
-                    "    for i in range(n):\n"
-                    "        for j in range(i + 1, n):\n"
-                    "            best = max(best, min(height[i], height[j]) * (j - i))\n"
-                    "    return best\n"
+            "problem_analysis": {
+                "objective": "Maximize min(height[L], height[R]) * (R - L) over pairs 0 <= L < R < n.",
+                "inputs": "Integer array height of length n",
+                "outputs": "Maximum water area integer",
+                "constraints": ["2 <= height.length <= 10^5", "0 <= height[i] <= 10^4"],
+                "edge_cases": [
+                    "Array of length 2 (only one container possible)",
+                    "All elements equal height",
+                    "Strictly ascending or descending heights",
+                ],
+                "observations": [
+                    "Water height is strictly capped by the shorter wall min(height[L], height[R]).",
+                    "Starting widest (L=0, R=n-1) and advancing only the shorter boundary never discards the true optimum.",
+                ],
+                "difficulty_assessment": "medium",
+            },
+            "pattern_detection": {
+                "primary_pattern": "Two Pointers",
+                "secondary_patterns": ["Greedy"],
+                "candidate_algorithms": ["Converging Two Pointers", "Greedy Boundary Pruning"],
+                "data_structures": ["Two Index Pointers (O(1) space)"],
+                "confidence_score": 0.98,
+                "reasoning": (
+                    "Starting pointers at both boundaries maximizes initial width and greedily prunes "
+                    "every weaker pair anchored at the shorter vertical line."
                 ),
             },
-            "better": {
-                "approach": "Sort (height, index) descending and track running min/max index bounds.",
-                "time_complexity": "O(n log n)",
-                "space_complexity": "O(n)",
-                "python_code": (
-                    "def max_area(height: list[int]) -> int:\n"
-                    "    bars = sorted(((h, i) for i, h in enumerate(height)), reverse=True)\n"
-                    "    lo, hi, best = len(height), -1, 0\n"
-                    "    for h, idx in bars:\n"
-                    "        lo = min(lo, idx)\n"
-                    "        hi = max(hi, idx)\n"
-                    "        best = max(best, h * max(idx - lo, hi - idx))\n"
-                    "    return best\n"
-                ),
+            "approaches": [
+                {
+                    "approach_type": "brute_force",
+                    "description": "Try every pair (i, j) with nested loops.",
+                    "algorithm_steps": [
+                        "Iterate i from 0 to n - 1",
+                        "Iterate j from i + 1 to n - 1",
+                        "Update best = max(best, min(height[i], height[j]) * (j - i))",
+                    ],
+                    "time_complexity": "O(n^2)",
+                    "space_complexity": "O(1)",
+                    "trade_offs": "Simple baseline, but exceeds time limits for n = 10^5.",
+                },
+                {
+                    "approach_type": "optimized",
+                    "description": "Sort (height, index) descending and track running min/max index span.",
+                    "algorithm_steps": [
+                        "Pair each bar with its index and sort descending by height",
+                        "Maintain running minimum and maximum indices seen so far",
+                        "Compute candidate area using furthest previously seen bar",
+                    ],
+                    "time_complexity": "O(n log n)",
+                    "space_complexity": "O(n)",
+                    "trade_offs": "Avoids quadratic blowup, at the cost of sorting and extra memory.",
+                },
+                {
+                    "approach_type": "optimal",
+                    "description": "Start widest at L=0, R=n-1 and advance only the shorter boundary inward.",
+                    "algorithm_steps": [
+                        "Initialize l = 0 and r = len(height) - 1",
+                        "Compute area = min(height[l], height[r]) * (r - l) and update best",
+                        "If height[l] < height[r], increment l; otherwise decrement r",
+                    ],
+                    "time_complexity": "O(n)",
+                    "space_complexity": "O(1)",
+                    "trade_offs": "Single linear scan with constant memory.",
+                },
+            ],
+            "complexity": {
+                "time_complexity": "O(n) — each pointer moves inward at most n - 1 times total.",
+                "space_complexity": "O(1) — only two index pointers and a running maximum.",
+                "constraint_compatibility": "O(n) runs in ~10^5 operations for n <= 10^5, avoiding O(n^2) TLE.",
+                "trade_offs": "Zero auxiliary allocation compared to sorting.",
             },
-            "optimal": {
-                "approach": "Start widest at L=0, R=n-1 and advance only the shorter boundary inward.",
-                "time_complexity": "O(n)",
-                "space_complexity": "O(1)",
-                "python_code": (
-                    "def max_area(height: list[int]) -> int:\n"
-                    "    l, r = 0, len(height) - 1\n"
-                    "    best = 0\n"
-                    "    while l < r:\n"
-                    "        best = max(best, min(height[l], height[r]) * (r - l))\n"
-                    "        if height[l] < height[r]:\n"
-                    "            l += 1\n"
-                    "        else:\n"
-                    "            r -= 1\n"
-                    "    return best\n"
+            "explanation": {
+                "algorithm_explanation": (
+                    "Place pointers at index 0 and n - 1 for maximum width. Area is capped by "
+                    "min(height[l], height[r]); advancing the shorter boundary is the only move "
+                    "that can possibly uncover a taller wall and beat the current best."
                 ),
-                "cpp_code": (
-                    "#include <algorithm>\n#include <vector>\nusing namespace std;\n"
-                    "int maxArea(vector<int>& h) {\n"
-                    "    int l = 0, r = (int)h.size() - 1, best = 0;\n"
-                    "    while (l < r) {\n"
-                    "        best = max(best, min(h[l], h[r]) * (r - l));\n"
-                    "        if (h[l] < h[r]) ++l; else --r;\n"
-                    "    }\n    return best;\n}\n"
+                "dry_run": (
+                    "height = [1, 8, 6, 2, 5, 4, 8, 3, 7]\n"
+                    "Step 1: l=0 (1), r=8 (7) -> min(1,7)*8 = 8 -> l++\n"
+                    "Step 2: l=1 (8), r=8 (7) -> min(8,7)*7 = 49 (best!) -> r--\n"
+                    "Step 3: l=1 (8), r=7 (3) -> min(8,3)*6 = 18 -> r--\n"
+                    "Step 4: l=1 (8), r=6 (8) -> min(8,8)*5 = 40 -> r-- ... max = 49"
                 ),
-                "rust_code": (
-                    "pub fn max_area(h: &[i32]) -> i32 {\n"
-                    "    let (mut l, mut r, mut best) = (0usize, h.len() - 1, 0);\n"
-                    "    while l < r {\n"
-                    "        best = best.max(h[l].min(h[r]) * (r - l) as i32);\n"
-                    "        if h[l] < h[r] { l += 1; } else { r -= 1; }\n"
-                    "    }\n    best\n}\n"
-                ),
+                "optimization_reasoning": "Each step eliminates an entire row/column of provably smaller containers.",
+                "correctness_reasoning": "No discarded pair can exceed the area already recorded for its shorter boundary.",
+            },
+            "recommendations": {
+                "related_problems": ["42. Trapping Rain Water", "167. Two Sum II", "15. 3Sum"],
+                "revision_tasks": ["Prove why moving the taller pointer cannot improve area"],
+                "next_objectives": ["Monotonic Stack", "Sliding Window"],
+            },
+            "visual_trace": {
+                "visualizer_type": "array",
+                "pattern_name": "Two Pointers (Converging Boundary Pruning)",
+                "input_summary": "height = [1, 8, 6, 2, 5, 4, 8, 3, 7]",
+                "array_elements": ["1", "8", "6", "2", "5", "4", "8", "3", "7"],
+                "steps": [
+                    {
+                        "step": 1,
+                        "title": "Initialize Widest Container",
+                        "narration": "Start at L=0 (h=1) and R=8 (h=7). Area = min(1, 7) * 8 = 8. Left wall is shorter, so advance L.",
+                        "pointers": {"l": 0, "r": 8},
+                        "highlight_indices": [0, 8],
+                        "window_range": [0, 8],
+                        "formula": "min(1, 7) * (8 - 0) = 8",
+                        "auxiliary_state": {"best": 8, "action": "Move l -> 1"},
+                    },
+                    {
+                        "step": 2,
+                        "title": "Peak Container Found",
+                        "narration": "At L=1 (h=8) and R=8 (h=7), Area = min(8, 7) * 7 = 49. Right wall is shorter, so decrement R.",
+                        "pointers": {"l": 1, "r": 8},
+                        "highlight_indices": [1, 8],
+                        "window_range": [1, 8],
+                        "formula": "min(8, 7) * (8 - 1) = 49",
+                        "auxiliary_state": {"best": 49, "action": "Move r -> 7"},
+                    },
+                    {
+                        "step": 3,
+                        "title": "Skip Shorter Right Wall",
+                        "narration": "At L=1 (h=8) and R=7 (h=3), Area = 3 * 6 = 18 < 49. Right wall is shorter, decrement R.",
+                        "pointers": {"l": 1, "r": 7},
+                        "highlight_indices": [1, 7],
+                        "window_range": [1, 7],
+                        "formula": "min(8, 3) * (7 - 1) = 18",
+                        "auxiliary_state": {"best": 49, "action": "Move r -> 6"},
+                    },
+                    {
+                        "step": 4,
+                        "title": "Tall Twin Walls (Narrower Span)",
+                        "narration": "At L=1 (h=8) and R=6 (h=8), Area = 8 * 5 = 40. Best remains 49 in O(n) single pass.",
+                        "pointers": {"l": 1, "r": 6},
+                        "highlight_indices": [1, 6],
+                        "window_range": [1, 6],
+                        "formula": "min(8, 8) * (6 - 1) = 40",
+                        "auxiliary_state": {"best": 49, "action": "Converges to 49"},
+                    },
+                ],
             },
         },
     )
     db.add(starter_analysis)
+
+    starter_solutions = [
+        ("brute_force", "python", brute_py, "Check every pair (i, j).", "O(n^2)", "O(1)"),
+        ("brute_force", "cpp", brute_cpp, "Check every pair (i, j).", "O(n^2)", "O(1)"),
+        ("brute_force", "rust", brute_rust, "Check every pair (i, j).", "O(n^2)", "O(1)"),
+        ("optimized", "python", better_py, "Sort bars descending and track widest index span.", "O(n log n)", "O(n)"),
+        ("optimized", "cpp", better_cpp, "Sort bars descending and track widest index span.", "O(n log n)", "O(n)"),
+        ("optimized", "rust", better_rust, "Sort bars descending and track widest index span.", "O(n log n)", "O(n)"),
+        ("optimal", "python", optimal_py, "Converging two pointers pruning the shorter boundary.", "O(n)", "O(1)"),
+        ("optimal", "cpp", optimal_cpp, "Converging two pointers pruning the shorter boundary.", "O(n)", "O(1)"),
+        ("optimal", "rust", optimal_rust, "Converging two pointers pruning the shorter boundary.", "O(n)", "O(1)"),
+    ]
+    for approach_type, lang, code, expl, t_comp, s_comp in starter_solutions:
+        db.add(
+            Solution(
+                problem_id=starter.id,
+                user_id=user_id,
+                approach_type=approach_type,
+                language=lang,
+                source_code=code,
+                explanation=expl,
+                time_complexity=t_comp,
+                space_complexity=s_comp,
+                is_ai_generated=False,
+            )
+        )
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -186,7 +396,7 @@ async def register(user_in: UserRegister, db: DbSession) -> Any:
         password_hash=hashed_password,
         full_name=user_in.full_name.strip() if user_in.full_name else None,
         portfolio_public=True,
-        allow_cloud_compiler=True,
+        allow_cloud_compiler=False,
         is_demo=False,
     )
     db.add(new_user)
@@ -243,7 +453,7 @@ async def create_ephemeral_demo_session(db: DbSession) -> Any:
         password_hash=get_password_hash(secrets.token_urlsafe(24)),
         full_name="DIA Arena Explorer",
         portfolio_public=False,
-        allow_cloud_compiler=True,
+        allow_cloud_compiler=False,
         is_demo=True,
     )
     db.add(demo_user)
@@ -303,7 +513,7 @@ async def get_current_user_info(current_user: CurrentUser, db: DbSession) -> Any
         full_name=user.full_name,
         created_at=user.created_at.isoformat() if user.created_at else "",
         portfolio_public=getattr(user, "portfolio_public", True),
-        allow_cloud_compiler=getattr(user, "allow_cloud_compiler", True),
+        allow_cloud_compiler=getattr(user, "allow_cloud_compiler", False),
         onboarding_completed_at=user.onboarding_completed_at.isoformat() if getattr(user, "onboarding_completed_at", None) else None,
         is_demo=getattr(user, "is_demo", False),
     )
@@ -331,7 +541,7 @@ async def update_privacy_settings(payload: PrivacyUpdateRequest, current_user: C
         full_name=user.full_name,
         created_at=user.created_at.isoformat() if user.created_at else "",
         portfolio_public=getattr(user, "portfolio_public", True),
-        allow_cloud_compiler=getattr(user, "allow_cloud_compiler", True),
+        allow_cloud_compiler=getattr(user, "allow_cloud_compiler", False),
         onboarding_completed_at=user.onboarding_completed_at.isoformat() if getattr(user, "onboarding_completed_at", None) else None,
         is_demo=getattr(user, "is_demo", False),
     )
@@ -357,7 +567,7 @@ async def export_user_data(current_user: CurrentUser, db: DbSession) -> Any:
             "email": user.email,
             "full_name": user.full_name,
             "portfolio_public": getattr(user, "portfolio_public", True),
-            "allow_cloud_compiler": getattr(user, "allow_cloud_compiler", True),
+            "allow_cloud_compiler": getattr(user, "allow_cloud_compiler", False),
             "created_at": user.created_at.isoformat() if user.created_at else None,
         },
         "problems": [

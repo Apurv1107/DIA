@@ -26,7 +26,7 @@ def _ensure_profile_privacy_columns() -> None:
         return
     ddl_statements = (
         "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS portfolio_public BOOLEAN NOT NULL DEFAULT TRUE;",
-        "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS allow_cloud_compiler BOOLEAN NOT NULL DEFAULT TRUE;",
+        "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS allow_cloud_compiler BOOLEAN NOT NULL DEFAULT FALSE;",
         "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS onboarding_completed_at TIMESTAMPTZ NULL;",
         "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;",
     )
@@ -56,8 +56,6 @@ async def lifespan(app_instance: FastAPI):
     init_orchestration(provider_manager, orchestration)
     yield
 
-
-_ensure_profile_privacy_columns()
 
 is_production = bool(settings.RENDER_EXTERNAL_URL.strip())
 app = FastAPI(

@@ -20,9 +20,21 @@ const STORAGE_AUDIT = [
     category: 'Strictly Necessary (Signed-In Only)',
   },
   {
+    key: 'dia_refresh_token',
+    type: 'localStorage',
+    purpose: 'Stores rotating session refresh token for auth renewal (cleared on Sign Out).',
+    category: 'Strictly Necessary (Signed-In Only)',
+  },
+  {
     key: 'dia_theme',
     type: 'localStorage',
     purpose: 'Remembers your selected theme (Rust Arena, Oxide Vellum, or Rosé\'n Pine) pre-paint.',
+    category: 'Functional Preference',
+  },
+  {
+    key: 'dia_onboarding_done',
+    type: 'localStorage',
+    purpose: 'Remembers whether the 5-step Arena Quick-Start onboarding tour has been completed or dismissed.',
     category: 'Functional Preference',
   },
   {

@@ -28,6 +28,13 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1")
+_logger = logging.getLogger(__name__)
+
+CODE_REVIEW_SYSTEM_PROMPT = (
+    "You are an expert DSA & competitive programming code reviewer. "
+    "Analyze correctness, edge-case bugs, integer overflow, recursion limits, and worst-case "
+    "time/space bottlenecks. Respond strictly with valid JSON."
+)
 
 # Include auth, oauth, and platform routes
 router.include_router(auth_router)
@@ -644,12 +651,13 @@ async def review_user_code(
     if _provider_manager is not None:
         try:
             prompt = (
+                f"{CODE_REVIEW_SYSTEM_PROMPT}\n\n"
                 f"Review this {payload.language} solution for '{problem.title}'. "
                 "Return compact JSON with keys: estimated_complexity (str), tle_risk (str), "
                 "warnings (list[str] max 3), optimization_tips (list[str] max 3). "
                 f"Code:\n{payload.source_code[:4000]}"
             )
-            llm_res = await _provider_manager.generate(prompt)
+            llm_res = await _provider_manager.generate_with_fallback(prompt=prompt)
             import json as _json
             from app.agents.json_utils import strip_llm_wrappers
             parsed = _json.loads(strip_llm_wrappers(llm_res.content))
@@ -661,8 +669,8 @@ async def review_user_code(
                     "optimization_tips": [str(x) for x in parsed.get("optimization_tips", [])[:4]],
                     "review_mode": f"ai-agent ({llm_res.provider})",
                 })
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.warning("AI Code Review provider generation failed: %s", exc, exc_info=True)
     return review
 
 

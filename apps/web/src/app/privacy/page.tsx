@@ -6,9 +6,8 @@ import { Navbar } from '@/components/Navbar'
 import { MotionCard } from '@/components/MotionCard'
 import { Button } from '@/components/Button'
 import { useAuth } from '@/hooks/useAuth'
+import { apiRequest, get, patch } from '@/lib/api'
 import { Download, Lock, RefreshCw, Shield, Trash2 } from 'lucide-react'
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'
 
 export default function PrivacyPage() {
   const { user, refreshUser, signOut } = useAuth()
@@ -23,18 +22,27 @@ export default function PrivacyPage() {
     setBusy(true)
     setStatusMsg('')
     try {
-      const res = await fetch(`${API_URL}/api/v1/auth/privacy`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(body),
-      })
-      if (res.ok) {
-        await refreshUser()
-        setStatusMsg('Privacy preference updated cleanly.')
+      await patch('/api/v1/auth/privacy', body)
+      if (typeof body.allow_cloud_compiler === 'boolean') {
+        try {
+          const prevRaw = window.localStorage.getItem('dia_consent_v1')
+          const prev =
+            prevRaw && prevRaw !== 'true' && prevRaw !== 'false' ? JSON.parse(prevRaw) : {}
+          window.localStorage.setItem(
+            'dia_consent_v1',
+            JSON.stringify({
+              ...(prev && typeof prev === 'object' ? prev : {}),
+              cloudCompiler: body.allow_cloud_compiler,
+            })
+          )
+        } catch {
+          // ignore storage failure
+        }
       }
+      await refreshUser()
+      setStatusMsg('Privacy preference updated cleanly.')
+    } catch {
+      setStatusMsg('Unable to update privacy preference right now.')
     } finally {
       setBusy(false)
     }
@@ -45,20 +53,17 @@ export default function PrivacyPage() {
     if (!token) return
     setBusy(true)
     try {
-      const res = await fetch(`${API_URL}/api/v1/auth/export`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) {
-        const data = await res.json()
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `dia-export-${new Date().toISOString().slice(0, 10)}.json`
-        a.click()
-        URL.revokeObjectURL(url)
-        setStatusMsg('Data portability export downloaded as JSON.')
-      }
+      const data = await get<Record<string, unknown>>('/api/v1/auth/export')
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `dia-export-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      setStatusMsg('Data portability export downloaded as JSON.')
+    } catch {
+      setStatusMsg('Unable to export account data right now.')
     } finally {
       setBusy(false)
     }
@@ -69,11 +74,12 @@ export default function PrivacyPage() {
     if (!token) return
     setBusy(true)
     try {
-      const res = await fetch(`${API_URL}/api/v1/auth/me`, {
+      const res = await apiRequest('/api/v1/auth/me', {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       })
       if (res.ok) {
+        localStorage.removeItem('dia_token')
+        localStorage.removeItem('dia_refresh_token')
         await signOut()
         router.push('/')
       }
@@ -136,7 +142,7 @@ export default function PrivacyPage() {
                 </div>
                 <input
                   type="checkbox"
-                  checked={user.allow_cloud_compiler ?? true}
+                  checked={user.allow_cloud_compiler ?? false}
                   disabled={busy}
                   onChange={(e) => void patchPrivacy({ allow_cloud_compiler: e.target.checked })}
                 />

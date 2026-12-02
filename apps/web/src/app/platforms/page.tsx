@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
@@ -117,6 +117,7 @@ function PlatformsContent() {
   const [copiedPortfolio, setCopiedPortfolio] = useState(false)
   const [extensionInstalled, setExtensionInstalled] = useState(false)
   const [syncingExtension, setSyncingExtension] = useState(false)
+  const oauthCompletedRef = useRef(false)
 
   async function loadAll() {
     setLoading(true)
@@ -179,6 +180,8 @@ function PlatformsContent() {
       autoVerified?: number
     }) => {
       if (data?.type !== 'DIA_OAUTH_POPUP_COMPLETE') return
+      if (oauthCompletedRef.current) return
+      oauthCompletedRef.current = true
       setBusyPlatform(null)
       if (data.error) {
         setHubBanner({ type: 'err', text: data.error })
@@ -250,6 +253,7 @@ function PlatformsContent() {
   async function handleConnectOAuth(provider: string) {
     setHubBanner(null)
     setBusyPlatform(`oauth-${provider}`)
+    oauthCompletedRef.current = false
     try {
       const res = await get<{ auth_url: string }>(`/api/v1/oauth/${provider}/url?mode=connect`)
       const popup = openCenteredPopup(res.auth_url, 'DIA_OAUTH_CONNECT_POPUP')

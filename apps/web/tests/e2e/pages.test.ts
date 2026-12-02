@@ -10,27 +10,27 @@ test.describe('Page Navigation', () => {
 
   test('should load login page', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.locator('h2')).toContainText('Sign in to DIA');
+    await expect(page.locator('h1')).toContainText('Sign in to DIA');
   });
 
   test('should load register page', async ({ page }) => {
     await page.goto('/register');
-    await expect(page.locator('h2')).toContainText('Create DIA Account');
+    await expect(page.locator('h1')).toContainText('Create DIA Account');
   });
 
   test('should load problems page', async ({ page }) => {
     await page.goto('/problems');
-    await expect(page.locator('h1')).toContainText('Problem Explorer');
+    await expect(page.locator('h1')).toContainText(/Problem Explorer|Sign in to view your Problem Explorer/);
   });
 
   test('should load new problem page', async ({ page }) => {
     await page.goto('/problems/new');
-    await expect(page.locator('h1')).toContainText('Import Problem');
+    await expect(page.locator('h1')).toContainText(/Import Problem|Sign in to Import Problems/);
   });
 
   test('should load analytics page', async ({ page }) => {
     await page.goto('/analytics');
-    await expect(page.locator('h1')).toContainText('Analytics');
+    await expect(page.locator('h1')).toContainText(/Analytics|Sign in to view your Mastery Analytics/);
   });
 
   test('should navigate between pages via navbar', async ({ page }) => {

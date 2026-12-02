@@ -22,6 +22,7 @@ export default function OAuthCallbackPage() {
 
     // Prefer fragment (#token=...) so bearer tokens never appear in server access logs or Referer headers
     const token = hashParams.get('token') || searchParams.get('token')
+    const refreshToken = hashParams.get('refresh_token') || searchParams.get('refresh_token')
     const oauthConnected = hashParams.get('oauth_connected') || searchParams.get('oauth_connected')
     const autoVerified = hashParams.get('auto_verified') || searchParams.get('auto_verified')
     const err = hashParams.get('oauth_error') || searchParams.get('oauth_error')
@@ -35,11 +36,15 @@ export default function OAuthCallbackPage() {
     // Persist token immediately so even if COOP severs window.opener, same-origin tabs can read it
     if (token) {
       localStorage.setItem('dia_token', token)
+      if (refreshToken) {
+        localStorage.setItem('dia_refresh_token', refreshToken)
+      }
     }
 
     const payload = {
       type: 'DIA_OAUTH_POPUP_COMPLETE',
       token,
+      refreshToken,
       oauthConnected,
       autoVerified: Number(autoVerified || '0'),
       error: err,
@@ -49,6 +54,9 @@ export default function OAuthCallbackPage() {
     async function redirectInCurrentWindow() {
       if (token) {
         localStorage.setItem('dia_token', token)
+        if (refreshToken) {
+          localStorage.setItem('dia_refresh_token', refreshToken)
+        }
         await refreshUser()
         router.replace('/dashboard')
       } else if (oauthConnected) {

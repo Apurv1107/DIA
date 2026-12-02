@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
+import { AuthGate } from '@/components/AuthGate'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { get, post } from '@/lib/api'
@@ -28,6 +29,17 @@ interface IngestURLResponse {
 }
 
 export default function NewProblemPage() {
+  return (
+    <AuthGate
+      title="Sign in to Import Problems"
+      description="Import problems from LeetCode, Codeforces, CodeChef, or GFG into your personal DSA workspace."
+    >
+      <NewProblemContent />
+    </AuthGate>
+  )
+}
+
+function NewProblemContent() {
   const [importUrl, setImportUrl] = useState('')
   const [fetchingUrl, setFetchingUrl] = useState(false)
   const [fetchMessage, setFetchMessage] = useState('')
