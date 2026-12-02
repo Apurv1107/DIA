@@ -22,7 +22,8 @@ import {
   StressCaseItem,
   SUPPORTED_LANGUAGES,
 } from '@/lib/codeRunner'
-import { post } from '@/lib/api'
+import { patch, post } from '@/lib/api'
+import { useAuth } from '@/hooks/useAuth'
 import {
   Activity,
   Check,
@@ -150,6 +151,35 @@ function registerCustomMonacoConfig(monaco: any) {
   }
 }
 
+function readLocalCloudConsent(): boolean | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem('dia_consent_v1')
+    if (!raw) return null
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    const parsed = JSON.parse(raw)
+    return typeof parsed?.cloudCompiler === 'boolean' ? parsed.cloudCompiler : null
+  } catch {
+    return null
+  }
+}
+
+function writeLocalCloudConsent(enabled: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    const prevRaw = window.localStorage.getItem('dia_consent_v1')
+    const prev =
+      prevRaw && prevRaw !== 'true' && prevRaw !== 'false' ? JSON.parse(prevRaw) : {}
+    window.localStorage.setItem(
+      'dia_consent_v1',
+      JSON.stringify({ ...(prev && typeof prev === 'object' ? prev : {}), cloudCompiler: enabled })
+    )
+  } catch {
+    // ignore storage failure
+  }
+}
+
 export function CodeEditorWorkspace({
   storageKey = 'global-playground',
   problemId,
@@ -168,6 +198,7 @@ export function CodeEditorWorkspace({
   onAfterJudgeSubmit?: (msg: string) => void
 }) {
   const { theme } = useDiaTheme()
+  const { user, refreshUser } = useAuth()
   const [language, setLanguage] = useState<EditorLanguage>('python')
   const [code, setCode] = useState<string>(
     SUPPORTED_LANGUAGES.find((l) => l.id === 'python')!.starter
@@ -204,24 +235,26 @@ export function CodeEditorWorkspace({
   const [copiedCmd, setCopiedCmd] = useState(false)
   const [allowCloudFallback, setAllowCloudFallback] = useState(false)
 
-  // Detect host OS & persisted Wandbox cloud consent once
+  // Detect host OS once on mount
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
       const ua = navigator.userAgent.toLowerCase()
       setOsTab(ua.includes('win') ? 'windows' : 'posix')
     }
-    try {
-      const rawConsent = window.localStorage.getItem('dia_consent_v1')
-      if (rawConsent) {
-        const parsed = JSON.parse(rawConsent)
-        if (typeof parsed?.cloudCompiler === 'boolean') {
-          setAllowCloudFallback(parsed.cloudCompiler)
-        }
-      }
-    } catch {
-      // ignore malformed storage
-    }
   }, [])
+
+  // Synchronize Wandbox cloud compiler consent between authenticated profile and localStorage
+  useEffect(() => {
+    if (typeof user?.allow_cloud_compiler === 'boolean') {
+      setAllowCloudFallback(user.allow_cloud_compiler)
+      writeLocalCloudConsent(user.allow_cloud_compiler)
+      return
+    }
+    const local = readLocalCloudConsent()
+    if (local !== null) {
+      setAllowCloudFallback(local)
+    }
+  }, [user?.allow_cloud_compiler])
 
   // Load saved code + auto-probe Local OS Kernel silently on mount (0 clicks when ready)
   useEffect(() => {
@@ -1012,15 +1045,11 @@ export function CodeEditorWorkspace({
                     onChange={(e) => {
                       const next = e.target.checked
                       setAllowCloudFallback(next)
-                      try {
-                        const prevRaw = window.localStorage.getItem('dia_consent_v1')
-                        const prev = prevRaw ? JSON.parse(prevRaw) : {}
-                        window.localStorage.setItem(
-                          'dia_consent_v1',
-                          JSON.stringify({ ...prev, cloudCompiler: next })
-                        )
-                      } catch {
-                        // ignore storage failure
+                      writeLocalCloudConsent(next)
+                      if (user) {
+                        void patch('/api/v1/auth/privacy', { allow_cloud_compiler: next })
+                          .then(() => refreshUser())
+                          .catch(() => {})
                       }
                     }}
                   />

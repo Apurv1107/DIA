@@ -65,7 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           onboarding_completed_at: data.onboarding_completed_at,
           is_demo: data.is_demo,
         })
-      } else {
+      } else if (res.status === 401 || res.status === 403) {
         localStorage.removeItem('dia_token')
         localStorage.removeItem('dia_refresh_token')
         setUser(null)

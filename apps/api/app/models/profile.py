@@ -15,7 +15,7 @@ class Profile(Base):
     full_name = Column(Text, nullable=True)
     avatar_url = Column(Text, nullable=True)
     portfolio_public = Column(Boolean, nullable=False, default=True, server_default="true")
-    allow_cloud_compiler = Column(Boolean, nullable=False, default=True, server_default="true")
+    allow_cloud_compiler = Column(Boolean, nullable=False, default=False, server_default="false")
     onboarding_completed_at = Column(DateTime(timezone=True), nullable=True)
     is_demo = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

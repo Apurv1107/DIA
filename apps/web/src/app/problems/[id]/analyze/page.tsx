@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useRef, useState } from 'react'
 import { Navbar } from '@/components/Navbar'
+import { AuthGate } from '@/components/AuthGate'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { BlurredSolutionExplorer } from '@/components/BlurredSolutionExplorer'
@@ -13,6 +14,17 @@ import { useParams, useRouter } from 'next/navigation'
 import { ArrowRight, RefreshCw, Sparkles } from 'lucide-react'
 
 export default function AnalyzePage() {
+  return (
+    <AuthGate
+      title="Sign in to Run AI Analysis"
+      description="Launch DIA's 6-agent Brute Force → Better → Optimal reasoning pipeline for your problems."
+    >
+      <AnalyzeContent />
+    </AuthGate>
+  )
+}
+
+function AnalyzeContent() {
   const params = useParams()
   const router = useRouter()
   const problemId = params.id as string

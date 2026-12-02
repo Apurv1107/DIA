@@ -137,9 +137,11 @@ def test_one_click_extension_sync_and_live_gfg_codechef_ac_sync():
     assert r_sync.status_code == 200, r_sync.text
     synced = r_sync.json()
     assert len(synced) == 2
-    assert all(c["is_verified"] is True for c in synced)
+    assert all(c["is_verified"] is False for c in synced)
     assert all(
-        c["profile_metadata"].get("verified_via") == "DIA 1-Click Browser Sync" for c in synced
+        c["profile_metadata"].get("synced_via") == "DIA 1-Click Browser Sync"
+        and c["profile_metadata"].get("verification_tier") == "companion_extension"
+        for c in synced
     )
 
     # 2. Live GeeksforGeeks Accepted (AC) verdict sync from judge_watcher.js
@@ -159,5 +161,6 @@ def test_one_click_extension_sync_and_live_gfg_codechef_ac_sync():
     prob_id = r_ac.json()["problem_id"]
 
     lr = client.get(f"/api/v1/problems/{prob_id}/learning-record", headers=headers).json()
-    assert lr["external_verified"] is True
+    assert lr["external_verified"] is False
     assert lr["external_submission_id"] == "gfg-998877"
+    assert lr["external_metadata"].get("verification_tier") == "companion_extension"

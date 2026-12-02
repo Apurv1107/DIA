@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { MotionCard } from '@/components/MotionCard'
 import { Button } from '@/components/Button'
-import { post } from '@/lib/api'
+import { patch } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { Code2, Compass, Eye, Headphones, RotateCcw, Sparkles, X } from 'lucide-react'
 
@@ -68,15 +68,7 @@ export function OnboardingTour({ onDone }: { onDone?: () => void }) {
     try {
       const token = localStorage.getItem('dia_token')
       if (token) {
-        const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'
-        await fetch(`${API_URL}/api/v1/auth/privacy`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ onboarding_completed: true }),
-        })
+        await patch('/api/v1/auth/privacy', { onboarding_completed: true })
         await refreshUser()
       }
     } catch {
@@ -84,9 +76,6 @@ export function OnboardingTour({ onDone }: { onDone?: () => void }) {
     }
     onDone?.()
   }
-
-  // Note: avoid unused post import warning
-  void post
 
   return (
     <MotionCard className="p-5 sm:p-6 mb-7 border-[var(--dia-accent)]/40" data-testid="onboarding-tour">

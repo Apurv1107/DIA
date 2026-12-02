@@ -126,6 +126,15 @@ export async function put<T>(path: string, body: unknown): Promise<T> {
   return res.json()
 }
 
+export async function patch<T>(path: string, body: unknown): Promise<T> {
+  const res = await apiRequest(path, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error(await extractErrorMessage(res))
+  return res.json()
+}
+
 export async function del(path: string): Promise<void> {
   const res = await apiRequest(path, { method: 'DELETE' })
   if (!res.ok) throw new Error(await extractErrorMessage(res))

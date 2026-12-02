@@ -295,3 +295,143 @@ def test_oauth_callback_errors_route_to_oauth_callback_page():
     assert "/oauth/callback?" in loc
     assert "oauth_error=access_denied" in loc
     assert "/platforms?" not in loc
+
+
+def test_oauth_callback_preserves_connect_mode_and_user_not_found_routing():
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    RateLimitMiddleware.reset()
+    connect_state = create_access_token(
+        {
+            "purpose": "oauth_state",
+            "provider": "google",
+            "mode": "connect",
+            "uid": "00000000-0000-0000-0000-000000000099",
+        }
+    )
+
+    with _override_db_none():
+        res_err = client.get(
+            f"/api/v1/oauth/google/callback?error=access_denied&state={connect_state}",
+            follow_redirects=False,
+        )
+    assert res_err.status_code in (302, 307)
+    loc_err = res_err.headers.get("location", "")
+    assert "/oauth/callback?" in loc_err
+    assert "mode=connect" in loc_err
+
+    fake_db = MagicMock()
+    fake_db.query.return_value.filter.return_value.first.return_value = None
+
+    def _missing_user_db():
+        yield fake_db
+
+    prev = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = _missing_user_db
+    try:
+        with patch(
+            "app.api.oauth_routes._exchange_oauth_identity",
+            new=AsyncMock(return_value={"handle": "guser", "email": "g@example.com", "full_name": "G User"}),
+        ):
+            res_missing = client.get(
+                f"/api/v1/oauth/google/callback?code=ok&state={connect_state}",
+                follow_redirects=False,
+            )
+    finally:
+        if prev is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = prev
+
+    assert res_missing.status_code in (302, 307)
+    loc_missing = res_missing.headers.get("location", "")
+    assert "/oauth/callback?" in loc_missing
+    assert "oauth_error=User+not+found" in loc_missing
+    assert "mode=connect" in loc_missing
+
+
+def test_review_user_code_calls_generate_with_fallback():
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from uuid import UUID
+    from app.providers.base import LLMResponse
+
+    RateLimitMiddleware.reset()
+    prob_id = "00000000-0000-0000-0000-000000000011"
+    fake_problem = MagicMock()
+    fake_problem.id = UUID(prob_id)
+    fake_problem.title = "Two Sum"
+
+    fake_db = MagicMock()
+    fake_db.query.return_value.filter.return_value.first.return_value = fake_problem
+
+    def _mock_db():
+        yield fake_db
+
+    fake_pm = MagicMock(spec=["generate_with_fallback"])
+    fake_pm.generate_with_fallback = AsyncMock(
+        return_value=LLMResponse(
+            content='{"estimated_complexity":"O(n)","tle_risk":"Low","warnings":["Check duplicates"],"optimization_tips":["Use dict"]}',
+            model="mock-model",
+            provider="groq",
+        )
+    )
+
+    prev = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = _mock_db
+    try:
+        with patch("app.api.routes._provider_manager", fake_pm):
+            res = client.post(
+                f"/api/v1/problems/{prob_id}/review-code",
+                json={"language": "python", "source_code": "def solve(a):\n    return len(a)\n"},
+                headers=_auth_headers(),
+            )
+    finally:
+        if prev is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = prev
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["review_mode"] == "ai-agent (groq)"
+    assert body["warnings"] == ["Check duplicates"]
+    fake_pm.generate_with_fallback.assert_awaited_once()
+
+
+def test_starter_problem_seed_matches_v2_schema_and_solutions():
+    from uuid import uuid4
+    from app.api.auth_routes import _seed_starter_problem_for_user
+    from app.models import Problem, ProblemAnalysis, Solution
+
+    added = []
+
+    class FakeDb:
+        def add(self, obj):
+            added.append(obj)
+
+        def flush(self):
+            for obj in added:
+                if isinstance(obj, Problem) and not getattr(obj, "id", None):
+                    obj.id = uuid4()
+
+    _seed_starter_problem_for_user(FakeDb(), uuid4())
+    analyses = [o for o in added if isinstance(o, ProblemAnalysis)]
+    solutions = [o for o in added if isinstance(o, Solution)]
+    assert len(analyses) == 1
+    payload = analyses[0].analysis
+    assert payload["pattern_detection"]["primary_pattern"] == "Two Pointers"
+    assert payload["problem_analysis"]["objective"]
+    assert {a["approach_type"] for a in payload["approaches"]} == {"brute_force", "optimized", "optimal"}
+    assert payload["visual_trace"]["visualizer_type"] == "array"
+    assert len(payload["visual_trace"]["steps"]) >= 2
+    assert {s.approach_type for s in solutions} == {"brute_force", "optimized", "optimal"}
+    assert {s.language for s in solutions} == {"python", "cpp", "rust"}
+
+
+def test_profile_allow_cloud_compiler_defaults_false():
+    from app.api.auth_routes import UserResponse
+    from app.models.profile import Profile
+
+    col = Profile.__table__.columns["allow_cloud_compiler"]
+    assert col.default.arg is False
+    assert UserResponse.model_fields["allow_cloud_compiler"].default is False

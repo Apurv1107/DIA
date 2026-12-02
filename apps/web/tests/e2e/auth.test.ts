@@ -6,7 +6,7 @@ test.describe('Authentication', () => {
   });
 
   test('should display login form', async ({ page }) => {
-    await expect(page.locator('h2')).toContainText('Sign in to DIA');
+    await expect(page.locator('h1')).toContainText('Sign in to DIA');
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await expect(page.locator('input[type="password"]')).toBeVisible();
     await expect(page.locator('button[type="submit"]')).toBeVisible();
@@ -25,7 +25,7 @@ test.describe('Authentication', () => {
 
   test('should navigate to register page', async ({ page }) => {
     await page.click('text=Create one');
-    await expect(page.locator('h2')).toContainText('Create DIA Account');
+    await expect(page.locator('h1')).toContainText('Create DIA Account');
     await expect(page.locator('input[type="text"]')).toBeVisible();
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await expect(page.locator('input[type="password"]')).toBeVisible();
@@ -69,6 +69,6 @@ test.describe('Authentication Flow', () => {
     await page.waitForURL('**/dashboard', { timeout: 10000 });
     await page.click('text=Sign Out');
     await page.waitForURL('**/login', { timeout: 10000 });
-    await expect(page.locator('h2')).toContainText('Sign in to DIA');
+    await expect(page.locator('h1')).toContainText('Sign in to DIA');
   });
 });

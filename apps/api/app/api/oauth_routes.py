@@ -21,10 +21,18 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.auth_routes import _seed_starter_problem_for_user
 from app.api.deps import CurrentUser, DbSession, get_db
-from app.core.auth import create_access_token, extract_user_id_from_token, get_password_hash, verify_token
+from app.core.auth import (
+    create_access_token,
+    create_refresh_token,
+    extract_user_id_from_token,
+    get_password_hash,
+    verify_token,
+)
 from app.core.config import settings
 from app.ingestion.codeforces import fetch_user_profile as fetch_cf_profile
 from app.ingestion.platform_detector import SUPPORTED_PLATFORMS
@@ -430,12 +438,22 @@ async def _exchange_oauth_identity(provider: str, code: str) -> Dict[str, Any]:
         }
 
 
+def _extract_mode(state_str: Optional[str], fallback_mode: Optional[str]) -> str:
+    """Safely recover OAuth flow mode ('login' or 'connect') from state JWT or fallback param."""
+    if state_str:
+        sp = verify_token(state_str)
+        if sp and sp.get("mode") in ("login", "connect"):
+            return sp["mode"]
+    return fallback_mode if fallback_mode in ("login", "connect") else "login"
+
+
 @router.get("/oauth/{provider}/callback")
 async def oauth_provider_callback(
     provider: str,
     code: Optional[str] = None,
     state: Optional[str] = None,
     error: Optional[str] = None,
+    mode: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """Complete OAuth 2.0 / OIDC login or account connection and redirect back to Next.js."""
@@ -443,15 +461,22 @@ async def oauth_provider_callback(
     prov = provider.strip().lower()
 
     if error or not code or not state:
-        msg = urlencode({"oauth_error": error or "Authorization cancelled"})
+        resolved_mode = _extract_mode(state, mode)
+        msg = urlencode({"oauth_error": error or "Authorization cancelled", "mode": resolved_mode})
         return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
 
     state_payload = verify_token(state)
     if not state_payload or state_payload.get("purpose") != "oauth_state" or state_payload.get("provider") != prov:
-        msg = urlencode({"oauth_error": "Invalid or expired OAuth state. Please try again."})
+        resolved_mode = mode if mode in ("login", "connect") else "login"
+        msg = urlencode(
+            {
+                "oauth_error": "Invalid or expired OAuth state. Please try again.",
+                "mode": resolved_mode,
+            }
+        )
         return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
 
-    mode = state_payload.get("mode", "login")
+    resolved_mode = state_payload.get("mode", "login")
     uid_str = state_payload.get("uid")
 
     try:
@@ -462,7 +487,7 @@ async def oauth_provider_callback(
         msg = urlencode(
             {
                 "oauth_error": f"{safe_label} authentication could not be completed. Please try again.",
-                "mode": mode,
+                "mode": resolved_mode,
             }
         )
         return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
@@ -471,23 +496,38 @@ async def oauth_provider_callback(
 
     # Resolve or create the DIA user Profile
     user: Optional[Profile] = None
-    if mode == "connect" and uid_str:
+    if resolved_mode == "connect" and uid_str:
         user = db.query(Profile).filter(Profile.id == UUID(uid_str)).first()
     else:
-        email = identity["email"]
-        user = db.query(Profile).filter(Profile.email == email).first()
+        email = (identity.get("email") or "").strip().lower()
+        if not email:
+            safe_label = OAUTH_LABELS.get(prov, prov.capitalize())
+            msg = urlencode(
+                {
+                    "oauth_error": f"{safe_label} account did not return an email address.",
+                    "mode": resolved_mode,
+                }
+            )
+            return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
+        user = db.query(Profile).filter(func.lower(Profile.email) == email).first()
         if not user:
             user = Profile(
                 email=email,
                 password_hash=get_password_hash(secrets.token_urlsafe(24)),
                 full_name=identity.get("full_name"),
+                portfolio_public=True,
+                allow_cloud_compiler=False,
+                is_demo=False,
             )
             db.add(user)
+            db.flush()
+            _seed_starter_problem_for_user(db, user.id)
             db.commit()
             db.refresh(user)
 
     if not user:
-        return RedirectResponse(url=f"{frontend}/login?oauth_error=User+not+found")
+        msg = urlencode({"oauth_error": "User not found", "mode": resolved_mode})
+        return RedirectResponse(url=f"{frontend}/oauth/callback?{msg}")
 
     # Upsert verified PlatformConnection (social or codeforces)
     meta: Dict[str, Any] = {
@@ -526,11 +566,13 @@ async def oauth_provider_callback(
     # Automatically cross-verify linked coding handles (LeetCode / CodeChef / GFG) if GitHub/LinkedIn matches!
     auto_verified_count = auto_verify_coding_handles_via_socials(db, user.id)
 
-    if mode == "connect":
+    if resolved_mode == "connect":
         q = urlencode({"oauth_connected": prov, "auto_verified": str(auto_verified_count)})
         return RedirectResponse(url=f"{frontend}/oauth/callback?{q}")
 
-    jwt_token = create_access_token(data={"sub": str(user.id), "email": user.email})
-    q = urlencode({"token": jwt_token, "provider": prov})
+    claims = {"sub": str(user.id), "email": user.email}
+    jwt_token = create_access_token(data=claims)
+    refresh_token = create_refresh_token(data=claims)
+    q = urlencode({"token": jwt_token, "refresh_token": refresh_token, "provider": prov})
     # Deliver JWT in URL fragment so it never appears in server access logs or Referer headers
     return RedirectResponse(url=f"{frontend}/oauth/callback#{q}")
