@@ -398,7 +398,7 @@ export default function PublicVisualizersPage() {
         </div>
 
         {/* Engine Selector Tabs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div data-tour="vis-engines" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             { id: 'array' as const, label: 'Array & Two Pointers', icon: Cpu, locked: false },
             { id: 'graph' as const, label: 'Graph Shortest Path', icon: Network, locked: false },
@@ -454,6 +454,7 @@ export default function PublicVisualizersPage() {
         ) : (
           <>
             {/* Live Editable Input Bar */}
+            <div data-tour="vis-inputs">
             <MotionCard className="p-4 rounded-2xl space-y-2">
               {tab === 'array' && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -596,6 +597,7 @@ export default function PublicVisualizersPage() {
                 </div>
               )}
             </MotionCard>
+            </div>
 
             {/* Interactive Visualizer Stage */}
             <AlgorithmVisualizer

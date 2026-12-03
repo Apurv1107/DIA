@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/components/ThemeProvider'
 import { AuthProvider } from '@/components/AuthProvider'
 import { BugReportWidget } from '@/components/BugReportWidget'
 import { InteractiveDpBackground } from '@/components/InteractiveDpBackground'
+import { SpotlightGuide } from '@/components/SpotlightGuide'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -65,6 +66,7 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <InteractiveDpBackground />
+            <SpotlightGuide />
             <div className="relative z-10 min-h-screen flex flex-col flex-1">
               <div className="flex-1">{children}</div>
               <footer className="border-t border-[var(--dia-border-subtle)] bg-[var(--dia-surface)]/80 px-4 sm:px-6 lg:px-8 py-4 text-xs text-[var(--dia-muted)]">

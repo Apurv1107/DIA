@@ -506,6 +506,7 @@ export default function ProblemDetailPage() {
             ) : (
               <>
                 {/* 5-Rung Progressive Socratic Hint Ladder */}
+                <div data-tour="hint-ladder">
                 <MotionCard className="p-6 rounded-2xl">
                   <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 mb-4">
                     <div>
@@ -617,6 +618,7 @@ export default function ProblemDetailPage() {
                     </div>
                   )}
                 </MotionCard>
+                </div>
 
                 {/* Blurred-by-Default 3-Stage Solution Progression */}
                 <BlurredSolutionExplorer
