@@ -5,7 +5,8 @@ import { Navbar } from '@/components/Navbar'
 import { MotionCard } from '@/components/MotionCard'
 import { Button } from '@/components/Button'
 import { AlgorithmVisualizer, VisualStep, VisualTrace } from '@/components/AlgorithmVisualizer'
-import { Cpu, GitBranch, Grid3X3, Network, Sparkles } from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
+import { Cpu, GitBranch, Grid3X3, LayoutDashboard, Lock, Network, PlusCircle, Sparkles } from 'lucide-react'
 
 type EngineTab = 'array' | 'graph' | 'tree' | 'dp_grid'
 
@@ -331,6 +332,9 @@ function buildLcsDpTrace(rawA: string, rawB: string): VisualTrace {
 }
 
 export default function PublicVisualizersPage() {
+  const { user, loading: authLoading } = useAuth()
+  const isAuthed = Boolean(user)
+
   const [tab, setTab] = useState<EngineTab>('array')
   const [stepIdx, setStepIdx] = useState(0)
 
@@ -341,6 +345,8 @@ export default function PublicVisualizersPage() {
   const [treeTargetInput, setTreeTargetInput] = useState('7')
   const [dpStrA, setDpStrA] = useState('AGGT')
   const [dpStrB, setDpStrB] = useState('GXTX')
+
+  const isLockedEngine = !isAuthed && (tab === 'tree' || tab === 'dp_grid')
 
   const activeTrace = useMemo(() => {
     if (tab === 'array') return buildTwoPointersTrace(arrInput, arrTarget)
@@ -358,32 +364,46 @@ export default function PublicVisualizersPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-accent)] mb-1">
               <Cpu className="w-3.5 h-3.5" />
-              <span>Zero Sign-In · Live Browser State-Machine Lab</span>
+              <span>
+                {isAuthed
+                  ? 'Live Browser State-Machine Lab · Full 4-Engine Access'
+                  : 'Free Guest Preview · 2 of 4 Engines (Preset Inputs)'}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--dia-fg)]">
               Interactive Algorithm Visualizers
             </h1>
             <p className="text-sm text-[var(--dia-muted)] mt-1 max-w-2xl">
-              Edit arrays, weighted graphs, BST nodes, or DP strings right in your browser and step through deterministic state transitions—zero account or API wait required.
+              {isAuthed
+                ? 'Edit arrays, weighted graphs, BST nodes, or DP strings right in your browser and step through deterministic state transitions.'
+                : 'Preview Array Two Pointers and Graph Dijkstra simulations with preset inputs. Sign in free to edit custom inputs and unlock BST & 2D DP engines.'}
             </p>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" href="/explore">
               Explore Pattern Library
             </Button>
-            <Button variant="primary" size="sm" href="/register">
-              Sign Up Free
-            </Button>
+            {!authLoading &&
+              (isAuthed ? (
+                <Button variant="primary" size="sm" href="/problems/new">
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Import Problem for AI Trace</span>
+                </Button>
+              ) : (
+                <Button variant="primary" size="sm" href="/register">
+                  Sign Up Free
+                </Button>
+              ))}
           </div>
         </div>
 
         {/* Engine Selector Tabs */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { id: 'array' as const, label: 'Array & Two Pointers', icon: Cpu },
-            { id: 'graph' as const, label: 'Graph Shortest Path', icon: Network },
-            { id: 'tree' as const, label: 'Binary Search Tree', icon: GitBranch },
-            { id: 'dp_grid' as const, label: '2D DP Grid (LCS)', icon: Grid3X3 },
+            { id: 'array' as const, label: 'Array & Two Pointers', icon: Cpu, locked: false },
+            { id: 'graph' as const, label: 'Graph Shortest Path', icon: Network, locked: false },
+            { id: 'tree' as const, label: 'Binary Search Tree', icon: GitBranch, locked: !isAuthed },
+            { id: 'dp_grid' as const, label: '2D DP Grid (LCS)', icon: Grid3X3, locked: !isAuthed },
           ].map((item) => {
             const Icon = item.icon
             const active = tab === item.id
@@ -395,171 +415,239 @@ export default function PublicVisualizersPage() {
                   setTab(item.id)
                   setStepIdx(0)
                 }}
-                className={`p-3.5 rounded-xl border text-left transition-all flex items-center gap-2.5 ${
+                className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
                   active
                     ? 'bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] border-[var(--dia-accent)] shadow-sm'
                     : 'bg-[var(--dia-surface-solid)] text-[var(--dia-fg)] border-[var(--dia-border-subtle)] hover:border-[var(--dia-accent)]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="text-xs sm:text-sm font-mono font-bold">{item.label}</span>
+                <span className="inline-flex items-center gap-2.5">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="text-xs sm:text-sm font-mono font-bold">{item.label}</span>
+                </span>
+                {item.locked && <Lock className="w-3.5 h-3.5 opacity-80 shrink-0" />}
               </button>
             )
           })}
         </div>
 
-        {/* Live Editable Input Bar */}
-        <MotionCard className="p-4 rounded-2xl">
-          {tab === 'array' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-              <div className="md:col-span-2">
-                <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                  Array Integers (comma-separated, auto-sorted for Two Pointers)
-                </label>
-                <input
-                  type="text"
-                  value={arrInput}
-                  onChange={(e) => {
-                    setArrInput(e.target.value)
-                    setStepIdx(0)
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
-                />
-              </div>
-              <div>
-                <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                  Target Pair Sum
-                </label>
-                <input
-                  type="text"
-                  value={arrTarget}
-                  onChange={(e) => {
-                    setArrTarget(e.target.value)
-                    setStepIdx(0)
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
-                />
-              </div>
+        {isLockedEngine ? (
+          <MotionCard className="p-8 rounded-2xl text-center space-y-3">
+            <div className="w-11 h-11 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border)] mx-auto flex items-center justify-center text-[var(--dia-accent)]">
+              <Lock className="w-5 h-5" />
             </div>
-          )}
-
-          {tab === 'graph' && (
-            <div className="text-xs">
-              <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                Directed Weighted Edges (format: U-V:W, comma-separated, max 8 nodes)
-              </label>
-              <input
-                type="text"
-                value={graphEdgesInput}
-                onChange={(e) => {
-                  setGraphEdgesInput(e.target.value)
-                  setStepIdx(0)
-                }}
-                className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
-              />
+            <h2 className="text-lg font-bold text-[var(--dia-fg)]">
+              {tab === 'tree' ? 'Binary Search Tree Engine' : '2D Dynamic Programming Grid Engine'} Requires a Free Account
+            </h2>
+            <p className="text-xs text-[var(--dia-muted)] max-w-lg mx-auto leading-relaxed">
+              Guests can explore the Array Two Pointers and Graph Dijkstra engines with preset examples. Create a free account or sign in to edit custom inputs and unlock all 4 state-machine engines.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              <Button variant="primary" size="sm" href="/register">
+                Create Free Account
+              </Button>
+              <Button variant="outline" size="sm" href="/login">
+                Sign In
+              </Button>
             </div>
-          )}
+          </MotionCard>
+        ) : (
+          <>
+            {/* Live Editable Input Bar */}
+            <MotionCard className="p-4 rounded-2xl space-y-2">
+              {tab === 'array' && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="md:col-span-2">
+                    <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                      Array Integers (comma-separated, auto-sorted for Two Pointers)
+                    </label>
+                    <input
+                      type="text"
+                      value={arrInput}
+                      readOnly={!isAuthed}
+                      onChange={(e) => {
+                        if (!isAuthed) return
+                        setArrInput(e.target.value)
+                        setStepIdx(0)
+                      }}
+                      className={`w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] ${
+                        !isAuthed ? 'opacity-75 cursor-not-allowed' : ''
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                      Target Pair Sum
+                    </label>
+                    <input
+                      type="text"
+                      value={arrTarget}
+                      readOnly={!isAuthed}
+                      onChange={(e) => {
+                        if (!isAuthed) return
+                        setArrTarget(e.target.value)
+                        setStepIdx(0)
+                      }}
+                      className={`w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] ${
+                        !isAuthed ? 'opacity-75 cursor-not-allowed' : ''
+                      }`}
+                    />
+                  </div>
+                </div>
+              )}
 
-          {tab === 'tree' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-              <div className="md:col-span-2">
-                <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                  BST Insertion Order (comma-separated integers)
-                </label>
-                <input
-                  type="text"
-                  value={treeValsInput}
-                  onChange={(e) => {
-                    setTreeValsInput(e.target.value)
-                    setStepIdx(0)
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
-                />
-              </div>
-              <div>
-                <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                  Search Value
-                </label>
-                <input
-                  type="text"
-                  value={treeTargetInput}
-                  onChange={(e) => {
-                    setTreeTargetInput(e.target.value)
-                    setStepIdx(0)
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
-                />
-              </div>
-            </div>
-          )}
+              {tab === 'graph' && (
+                <div className="text-xs">
+                  <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                    Directed Weighted Edges (format: U-V:W, comma-separated, max 8 nodes)
+                  </label>
+                  <input
+                    type="text"
+                    value={graphEdgesInput}
+                    readOnly={!isAuthed}
+                    onChange={(e) => {
+                      if (!isAuthed) return
+                      setGraphEdgesInput(e.target.value)
+                      setStepIdx(0)
+                    }}
+                    className={`w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] ${
+                      !isAuthed ? 'opacity-75 cursor-not-allowed' : ''
+                    }`}
+                  />
+                </div>
+              )}
 
-          {tab === 'dp_grid' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                  String 1 (up to 6 chars)
-                </label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={dpStrA}
-                  onChange={(e) => {
-                    setDpStrA(e.target.value)
-                    setStepIdx(0)
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] uppercase"
-                />
-              </div>
-              <div>
-                <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
-                  String 2 (up to 6 chars)
-                </label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={dpStrB}
-                  onChange={(e) => {
-                    setDpStrB(e.target.value)
-                    setStepIdx(0)
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] uppercase"
-                />
-              </div>
-            </div>
-          )}
-        </MotionCard>
+              {tab === 'tree' && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="md:col-span-2">
+                    <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                      BST Insertion Order (comma-separated integers)
+                    </label>
+                    <input
+                      type="text"
+                      value={treeValsInput}
+                      onChange={(e) => {
+                        setTreeValsInput(e.target.value)
+                        setStepIdx(0)
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                      Search Value
+                    </label>
+                    <input
+                      type="text"
+                      value={treeTargetInput}
+                      onChange={(e) => {
+                        setTreeTargetInput(e.target.value)
+                        setStepIdx(0)
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)]"
+                    />
+                  </div>
+                </div>
+              )}
 
-        {/* Interactive Visualizer Stage */}
-        <AlgorithmVisualizer
-          problemId={`public-${tab}`}
-          trace={activeTrace}
-          stepIdx={stepIdx}
-          onStepIdxChange={setStepIdx}
-          readOnlyLocal
-        />
+              {tab === 'dp_grid' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                      String 1 (up to 6 chars)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={dpStrA}
+                      onChange={(e) => {
+                        setDpStrA(e.target.value)
+                        setStepIdx(0)
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono font-semibold uppercase text-[var(--dia-muted)] mb-1">
+                      String 2 (up to 6 chars)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={dpStrB}
+                      onChange={(e) => {
+                        setDpStrB(e.target.value)
+                        setStepIdx(0)
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-[var(--dia-border)] font-mono outline-none focus:border-[var(--dia-accent)] uppercase"
+                    />
+                  </div>
+                </div>
+              )}
 
-        {/* Conversion CTA */}
+              {!isAuthed && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-[var(--dia-muted)]">
+                  <span>Preset preview mode — sign in free to edit custom inputs &amp; unlock Tree + 2D DP engines.</span>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" href="/login">
+                      Sign In
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </MotionCard>
+
+            {/* Interactive Visualizer Stage */}
+            <AlgorithmVisualizer
+              problemId={`public-${tab}`}
+              trace={activeTrace}
+              stepIdx={stepIdx}
+              onStepIdxChange={setStepIdx}
+              readOnlyLocal
+            />
+          </>
+        )}
+
+        {/* Role-Aware Studio CTA (no login buttons when already signed in) */}
         <MotionCard className="p-6 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[var(--dia-accent)]">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>NEXT STEP IN DIA STUDIO</span>
+              <span>{isAuthed ? 'AI TRACE GENERATOR READY' : 'NEXT STEP IN DIA STUDIO'}</span>
             </div>
             <h2 className="text-lg font-bold text-[var(--dia-fg)]">
-              Want AI to turn ANY LeetCode or Codeforces problem into a live state machine?
+              {isAuthed
+                ? 'Generate custom AI state-machine traces for any LeetCode or Codeforces problem'
+                : 'Want AI to turn ANY LeetCode or Codeforces problem into a live state machine?'}
             </h2>
             <p className="text-xs text-[var(--dia-muted)]">
-              Sign in free to generate 3-stage solutions, AI visual traces, 2-speaker DIA Pulse voice explainers, and SM-2 spaced revisions.
+              {isAuthed
+                ? 'Import any problem URL or jump back to your Command Center to review spaced-repetition targets.'
+                : 'Sign in free to generate 3-stage solutions, AI visual traces, 2-speaker DIA Pulse voice explainers, and SM-2 spaced revisions.'}
             </p>
           </div>
-          <div className="flex gap-2 shrink-0">
-            <Button variant="primary" href="/register">
-              Create Free Account
-            </Button>
-            <Button variant="outline" href="/login">
-              Sign In
-            </Button>
-          </div>
+          {!authLoading &&
+            (isAuthed ? (
+              <div className="flex gap-2 shrink-0">
+                <Button variant="primary" href="/problems/new">
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Import Problem</span>
+                </Button>
+                <Button variant="outline" href="/dashboard">
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Open Dashboard</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-2 shrink-0">
+                <Button variant="primary" href="/register">
+                  Create Free Account
+                </Button>
+                <Button variant="outline" href="/login">
+                  Sign In
+                </Button>
+              </div>
+            ))}
         </MotionCard>
       </main>
     </div>

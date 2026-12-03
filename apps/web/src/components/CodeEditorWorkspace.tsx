@@ -32,6 +32,7 @@ import {
   Cpu,
   ExternalLink,
   FlaskConical,
+  Lock,
   Plug,
   PlugZap,
   Play,
@@ -180,6 +181,8 @@ function writeLocalCloudConsent(enabled: boolean): void {
   }
 }
 
+const GUEST_LANGUAGES: EditorLanguage[] = ['python', 'javascript']
+
 export function CodeEditorWorkspace({
   storageKey = 'global-playground',
   problemId,
@@ -199,6 +202,7 @@ export function CodeEditorWorkspace({
 }) {
   const { theme } = useDiaTheme()
   const { user, refreshUser } = useAuth()
+  const isAuthed = Boolean(user)
   const [language, setLanguage] = useState<EditorLanguage>('python')
   const [code, setCode] = useState<string>(
     SUPPORTED_LANGUAGES.find((l) => l.id === 'python')!.starter
@@ -300,14 +304,25 @@ export function CodeEditorWorkspace({
     }
   }, [storageKey, language])
 
+  // Enforce guest language limits safely if user is unauthenticated
+  useEffect(() => {
+    if (!isAuthed && !GUEST_LANGUAGES.includes(language)) {
+      setLanguage('python')
+    }
+  }, [isAuthed, language])
+
   // Receive externally loaded solution (from BlurredSolutionExplorer -> Load in Editor)
   useEffect(() => {
     if (externalCode && externalLanguage) {
-      setLanguage(externalLanguage)
-      setCode(externalCode)
-      window.localStorage.setItem(`dia_code_${storageKey}_${externalLanguage}`, externalCode)
+      const targetLang =
+        !isAuthed && !GUEST_LANGUAGES.includes(externalLanguage) ? 'python' : externalLanguage
+      setLanguage(targetLang)
+      if (targetLang === externalLanguage) {
+        setCode(externalCode)
+        window.localStorage.setItem(`dia_code_${storageKey}_${targetLang}`, externalCode)
+      }
     }
-  }, [externalCode, externalLanguage, storageKey])
+  }, [externalCode, externalLanguage, storageKey, isAuthed])
 
   function handleCodeChange(val: string) {
     setCode(val)
@@ -330,6 +345,10 @@ export function CodeEditorWorkspace({
   }
 
   async function handleOneClickConnectKernel() {
+    if (!isAuthed) {
+      setActiveConsoleTab('kernel')
+      return
+    }
     if (kernelMode !== 'none') {
       setActiveConsoleTab('kernel')
       await probeLocalRunner()
@@ -468,14 +487,21 @@ export function CodeEditorWorkspace({
             aria-label="Programming Language"
             data-testid="editor-language-select"
             value={language}
-            onChange={(e) => setLanguage(e.target.value as EditorLanguage)}
+            onChange={(e) => {
+              const nextLang = e.target.value as EditorLanguage
+              if (!isAuthed && !GUEST_LANGUAGES.includes(nextLang)) return
+              setLanguage(nextLang)
+            }}
             className="px-2.5 py-1 rounded-lg border border-[var(--dia-border)] text-xs font-mono font-semibold outline-none focus:border-[var(--dia-accent)]"
           >
-            {SUPPORTED_LANGUAGES.map((lang) => (
-              <option key={lang.id} value={lang.id}>
-                {lang.label}
-              </option>
-            ))}
+            {SUPPORTED_LANGUAGES.map((lang) => {
+              const guestLocked = !isAuthed && !GUEST_LANGUAGES.includes(lang.id)
+              return (
+                <option key={lang.id} value={lang.id} disabled={guestLocked}>
+                  {guestLocked ? `${lang.label} (Sign in to unlock)` : lang.label}
+                </option>
+              )
+            })}
           </select>
 
           <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)] text-[var(--dia-muted)]">
@@ -747,140 +773,177 @@ export function CodeEditorWorkspace({
         )}
 
         {activeConsoleTab === 'stress' && (
-          <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
-            <div className="flex flex-wrap justify-between items-center gap-2">
-              <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
-                <FlaskConical className="w-4 h-4 text-[var(--dia-accent)]" />
-                <span>Adversarial Boundary Suite (Empty, Negatives, Sorted, Duplicates)</span>
+          !isAuthed ? (
+            <div className="p-4 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-[var(--dia-fg)]">
+                <Lock className="w-4 h-4 text-[var(--dia-accent)] shrink-0" />
+                <span>Sign in free to unlock Adversarial Edge-Case Stress Testing across all languages.</span>
               </div>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={stressBusy}
-                onClick={async () => {
-                  setStressBusy(true)
-                  try {
-                    const out = await runBoundaryStressSuite({
-                      language,
-                      sourceCode: code,
-                      localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
-                      allowCloudFallback,
-                      preferNativePipe: kernelMode === 'native-pipe',
-                    })
-                    setStressResults(out)
-                  } finally {
-                    setStressBusy(false)
-                  }
-                }}
-              >
-                <span>{stressBusy ? 'Stress Testing...' : 'Run 5 Edge Cases'}</span>
-              </Button>
+              <div className="flex gap-2 shrink-0">
+                <Button variant="primary" size="sm" href="/register">Create Free Account</Button>
+                <Button variant="outline" size="sm" href="/login">Sign In</Button>
+              </div>
             </div>
-            {stressResults && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {stressResults.map((item) => (
-                  <div
-                    key={item.label}
-                    className="p-2.5 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)] font-mono space-y-1"
-                  >
-                    <div className="flex justify-between items-center">
-                      <span className="font-bold text-[var(--dia-fg)]">{item.label}</span>
-                      <span
-                        className={
-                          item.status === 'success' ? 'text-[var(--dia-secondary)]' : 'text-rose-400'
-                        }
-                      >
-                        {item.status} · {item.runtimeMs}ms
-                      </span>
-                    </div>
-                    {item.stdout && <div className="text-[11px] text-[var(--dia-muted)] truncate">out: {item.stdout}</div>}
-                    {item.stderr && <div className="text-[11px] text-rose-400 truncate">err: {item.stderr}</div>}
-                  </div>
-                ))}
+          ) : (
+            <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
+                  <FlaskConical className="w-4 h-4 text-[var(--dia-accent)]" />
+                  <span>Adversarial Boundary Suite (Empty, Negatives, Sorted, Duplicates)</span>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={stressBusy}
+                  onClick={async () => {
+                    setStressBusy(true)
+                    try {
+                      const out = await runBoundaryStressSuite({
+                        language,
+                        sourceCode: code,
+                        localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
+                        allowCloudFallback,
+                        preferNativePipe: kernelMode === 'native-pipe',
+                      })
+                      setStressResults(out)
+                    } finally {
+                      setStressBusy(false)
+                    }
+                  }}
+                >
+                  <span>{stressBusy ? 'Stress Testing...' : 'Run 5 Edge Cases'}</span>
+                </Button>
               </div>
-            )}
-          </div>
+              {stressResults && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {stressResults.map((item) => (
+                    <div
+                      key={item.label}
+                      className="p-2.5 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)] font-mono space-y-1"
+                    >
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-[var(--dia-fg)]">{item.label}</span>
+                        <span
+                          className={
+                            item.status === 'success' ? 'text-[var(--dia-secondary)]' : 'text-rose-400'
+                          }
+                        >
+                          {item.status} · {item.runtimeMs}ms
+                        </span>
+                      </div>
+                      {item.stdout && <div className="text-[11px] text-[var(--dia-muted)] truncate">out: {item.stdout}</div>}
+                      {item.stderr && <div className="text-[11px] text-rose-400 truncate">err: {item.stderr}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
         )}
 
         {activeConsoleTab === 'profiler' && (
-          <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
-            <div className="flex flex-wrap justify-between items-center gap-2">
-              <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
-                <Activity className="w-4 h-4 text-[var(--dia-accent)]" />
-                <span>Empirical Big-O Scaling Profiler (N = 25 → 1,200)</span>
+          !isAuthed ? (
+            <div className="p-4 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-[var(--dia-fg)]">
+                <Lock className="w-4 h-4 text-[var(--dia-accent)] shrink-0" />
+                <span>Sign in free to benchmark empirical Big-O growth curves and TLE risk.</span>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={profileBusy}
-                onClick={async () => {
-                  setProfileBusy(true)
-                  try {
-                    const prof = await profileEmpiricalComplexity({
-                      language,
-                      sourceCode: code,
-                      localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
-                      allowCloudFallback: false,
-                      preferNativePipe: kernelMode === 'native-pipe',
-                    })
-                    setProfileResult(prof)
-                  } finally {
-                    setProfileBusy(false)
-                  }
-                }}
-              >
-                <span>{profileBusy ? 'Benchmarking...' : 'Measure Growth Curve'}</span>
-              </Button>
+              <div className="flex gap-2 shrink-0">
+                <Button variant="primary" size="sm" href="/register">Create Free Account</Button>
+                <Button variant="outline" size="sm" href="/login">Sign In</Button>
+              </div>
             </div>
-
-            {profileResult && (
-              <div className="space-y-2 font-mono">
-                <div className="flex flex-wrap gap-3 text-[11px]">
-                  <span className="text-[var(--dia-secondary)] font-bold">
-                    Estimated: {profileResult.estimatedClass}
-                  </span>
-                  <span className="text-[var(--dia-muted)]">TLE Risk: {profileResult.tleRisk}</span>
+          ) : (
+            <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] space-y-3 text-xs">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="font-semibold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-[var(--dia-accent)]" />
+                  <span>Empirical Big-O Scaling Profiler (N = 25 → 1,200)</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {profileResult.points.map((pt) => (
-                    <div
-                      key={pt.n}
-                      className="p-2 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)]"
-                    >
-                      <div className="text-[10px] text-[var(--dia-muted)]">N = {pt.n}</div>
-                      <div className="font-bold text-[var(--dia-fg)]">{pt.runtimeMs} ms</div>
-                    </div>
-                  ))}
-                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={profileBusy}
+                  onClick={async () => {
+                    setProfileBusy(true)
+                    try {
+                      const prof = await profileEmpiricalComplexity({
+                        language,
+                        sourceCode: code,
+                        localRunnerToken: kernelMode === 'loopback' ? runnerToken : '',
+                        allowCloudFallback: false,
+                        preferNativePipe: kernelMode === 'native-pipe',
+                      })
+                      setProfileResult(prof)
+                    } finally {
+                      setProfileBusy(false)
+                    }
+                  }}
+                >
+                  <span>{profileBusy ? 'Benchmarking...' : 'Measure Growth Curve'}</span>
+                </Button>
               </div>
-            )}
 
-            {reviewResult && (
-              <div className="p-3 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] space-y-1.5">
-                <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px]">
-                  <span className="font-bold text-[var(--dia-accent)]">
-                    Code Quality &amp; Bottleneck Review ({reviewResult.review_mode})
-                  </span>
-                  <span className="text-[var(--dia-secondary)]">
-                    {reviewResult.estimated_complexity} · TLE Risk: {reviewResult.tle_risk}
-                  </span>
+              {profileResult && (
+                <div className="space-y-2 font-mono">
+                  <div className="flex flex-wrap gap-3 text-[11px]">
+                    <span className="text-[var(--dia-secondary)] font-bold">
+                      Estimated: {profileResult.estimatedClass}
+                    </span>
+                    <span className="text-[var(--dia-muted)]">TLE Risk: {profileResult.tleRisk}</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {profileResult.points.map((pt) => (
+                      <div
+                        key={pt.n}
+                        className="p-2 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border-subtle)]"
+                      >
+                        <div className="text-[10px] text-[var(--dia-muted)]">N = {pt.n}</div>
+                        <div className="font-bold text-[var(--dia-fg)]">{pt.runtimeMs} ms</div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <ul className="list-disc list-inside text-[var(--dia-fg)] space-y-0.5">
-                  {reviewResult.warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
-                  ))}
-                  {reviewResult.optimization_tips.map((t, i) => (
-                    <li key={`tip-${i}`} className="text-[var(--dia-muted)]">
-                      Tip: {t}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+              )}
+
+              {reviewResult && (
+                <div className="p-3 rounded-lg bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] space-y-1.5">
+                  <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px]">
+                    <span className="font-bold text-[var(--dia-accent)]">
+                      Code Quality &amp; Bottleneck Review ({reviewResult.review_mode})
+                    </span>
+                    <span className="text-[var(--dia-secondary)]">
+                      {reviewResult.estimated_complexity} · TLE Risk: {reviewResult.tle_risk}
+                    </span>
+                  </div>
+                  <ul className="list-disc list-inside text-[var(--dia-fg)] space-y-0.5">
+                    {reviewResult.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                    {reviewResult.optimization_tips.map((t, i) => (
+                      <li key={`tip-${i}`} className="text-[var(--dia-muted)]">
+                        Tip: {t}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )
         )}
 
-        {activeConsoleTab === 'kernel' && (() => {
+        {activeConsoleTab === 'kernel' && (!isAuthed ? (
+          <div className="p-4 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-[var(--dia-fg)]">
+              <Lock className="w-4 h-4 text-[var(--dia-accent)] shrink-0" />
+              <span>Free account required to pair your Local OS Kernel (g++, rustc, javac, go) or configure cloud fallback.</span>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button variant="primary" size="sm" href="/register">Create Free Account</Button>
+              <Button variant="outline" size="sm" href="/login">Sign In</Button>
+            </div>
+          </div>
+        ) : (() => {
           const originUrl =
             typeof window !== 'undefined' ? window.location.origin : 'https://dia-three-gray.vercel.app'
           const extParam = extDetectedId ? `?extId=${encodeURIComponent(extDetectedId)}` : ''
@@ -1088,7 +1151,7 @@ export function CodeEditorWorkspace({
               </div>
             </div>
           )
-        })()}
+        })())}
       </div>
     </MotionCard>
   )

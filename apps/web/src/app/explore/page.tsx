@@ -6,10 +6,11 @@ import { MotionCard } from '@/components/MotionCard'
 import { Button } from '@/components/Button'
 import { BlurredSolutionExplorer } from '@/components/BlurredSolutionExplorer'
 import { CodeEditorWorkspace } from '@/components/CodeEditorWorkspace'
+import { useAuth } from '@/hooks/useAuth'
 import { EditorLanguage } from '@/lib/codeRunner'
 import { PUBLIC_DSA_GUIDES, PublicProblemGuide } from '@/data/publicCatalog'
 import { Solution } from '@/types'
-import { BookOpen, Code2, Compass, Lightbulb, Sparkles, Zap } from 'lucide-react'
+import { BookOpen, Code2, Compass, Lightbulb, Lock, PlusCircle, Sparkles, Zap } from 'lucide-react'
 
 function buildBlurredProps(guide: PublicProblemGuide): {
   solutions: Solution[]
@@ -57,13 +58,22 @@ function buildBlurredProps(guide: PublicProblemGuide): {
 }
 
 export default function ExplorePublicPage() {
+  const { user, loading: authLoading } = useAuth()
+  const isAuthed = Boolean(user)
+
   const [selectedId, setSelectedId] = useState(PUBLIC_DSA_GUIDES[0].id)
   const [hintsShown, setHintsShown] = useState<number>(1)
   const [editorCode, setEditorCode] = useState<string | null>(null)
   const [editorLang, setEditorLang] = useState<EditorLanguage | null>(null)
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null)
 
-  const guide = PUBLIC_DSA_GUIDES.find((g) => g.id === selectedId) || PUBLIC_DSA_GUIDES[0]
-  const blurred = buildBlurredProps(guide)
+  const activeGuide =
+    isAuthed
+      ? PUBLIC_DSA_GUIDES.find((g) => g.id === selectedId) || PUBLIC_DSA_GUIDES[0]
+      : PUBLIC_DSA_GUIDES[0]
+  const blurred = buildBlurredProps(activeGuide)
+  const maxHints = isAuthed ? activeGuide.hints.length : Math.min(2, activeGuide.hints.length)
+  const effectiveHintsShown = Math.min(hintsShown, maxHints)
 
   return (
     <div className="min-h-screen">
@@ -73,13 +83,19 @@ export default function ExplorePublicPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-accent)] mb-1">
               <Compass className="w-3.5 h-3.5" />
-              <span>Free Interactive Pattern Explorer · Zero Sign-In Required</span>
+              <span>
+                {isAuthed
+                  ? 'Interactive Pattern Explorer · Full Studio Access'
+                  : 'Interactive Pattern Explorer · Free Preview (1 of 4 Guides)'}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--dia-fg)]">
-              Explore Brute Force → Optimal Guides
+              Explore Brute Force &rarr; Optimal Guides
             </h1>
             <p className="text-sm text-[var(--dia-muted)] mt-1 max-w-2xl">
-              Unlock progressive 5-rung Socratic hints, unblur Python/C++/Rust implementations only when you choose, and stress-test directly on your CPU — no account needed.
+              {isAuthed
+                ? 'Unlock progressive 5-rung Socratic hints, reveal Python/C++/Rust progressions, and test implementations directly on your CPU or Local OS Kernel.'
+                : 'Try our curated Two Sum walkthrough with 2 Socratic hints, Brute Force solution preview, and a browser Python/JS sandbox. Sign in free for all guides, 5 hints, and Optimal code.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -87,27 +103,47 @@ export default function ExplorePublicPage() {
               <BookOpen className="w-3.5 h-3.5" />
               <span>DSA Cheat Sheets</span>
             </Button>
-            <Button variant="primary" size="sm" href="/register">
-              <Zap className="w-3.5 h-3.5" />
-              <span>Create Free Account to Save History</span>
-            </Button>
+            {!authLoading &&
+              (isAuthed ? (
+                <Button variant="primary" size="sm" href="/problems/new">
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Import Custom Problem</span>
+                </Button>
+              ) : (
+                <Button variant="primary" size="sm" href="/register">
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Create Free Account</span>
+                </Button>
+              ))}
           </div>
         </div>
 
         {/* Pattern Guide Selector */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {PUBLIC_DSA_GUIDES.map((item) => {
-            const active = item.id === guide.id
+          {PUBLIC_DSA_GUIDES.map((item, idx) => {
+            const active = item.id === activeGuide.id
+            const locked = !isAuthed && idx > 0
             return (
               <MotionCard
                 key={item.id}
                 className={`rounded-xl ${
-                  active ? 'ring-2 ring-[var(--dia-accent)] border-[var(--dia-accent)]' : ''
+                  active
+                    ? 'ring-2 ring-[var(--dia-accent)] border-[var(--dia-accent)]'
+                    : locked
+                    ? 'opacity-80'
+                    : ''
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => {
+                    if (locked) {
+                      setLockedNotice(
+                        `"${item.title}" (${item.pattern}) requires a free DIA account. Sign in to unlock all 4 walkthroughs, Optimal code, and SM-2 tracking.`
+                      )
+                      return
+                    }
+                    setLockedNotice(null)
                     setSelectedId(item.id)
                     setHintsShown(1)
                     setEditorCode(null)
@@ -116,9 +152,12 @@ export default function ExplorePublicPage() {
                   className="w-full text-left p-4 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
-                    <span className="text-[var(--dia-accent)] font-bold">{item.pattern}</span>
+                    <span className="text-[var(--dia-accent)] font-bold inline-flex items-center gap-1">
+                      {locked && <Lock className="w-3 h-3" />}
+                      <span>{item.pattern}</span>
+                    </span>
                     <span className="px-2 py-0.5 rounded bg-[var(--dia-sub)] text-[var(--dia-secondary)]">
-                      {item.difficulty}
+                      {locked ? 'Account' : item.difficulty}
                     </span>
                   </div>
                   <div className="text-sm font-bold text-[var(--dia-fg)]">{item.title}</div>
@@ -128,19 +167,36 @@ export default function ExplorePublicPage() {
           })}
         </div>
 
+        {lockedNotice && !isAuthed && (
+          <MotionCard className="p-4 rounded-xl border-[var(--dia-accent)]/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-[var(--dia-fg)]">
+              <Lock className="w-4 h-4 text-[var(--dia-accent)] shrink-0" />
+              <span>{lockedNotice}</span>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button variant="primary" size="sm" href="/register">
+                Create Free Account
+              </Button>
+              <Button variant="outline" size="sm" href="/login">
+                Sign In
+              </Button>
+            </div>
+          </MotionCard>
+        )}
+
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Left: Problem Brief, 5-Rung Hint Ladder, Blurred 3-Stage Code */}
           <div className="xl:col-span-6 space-y-6">
             <MotionCard className="p-6 rounded-2xl space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-[var(--dia-fg)]">{guide.title}</h2>
+                <h2 className="text-lg font-bold text-[var(--dia-fg)]">{activeGuide.title}</h2>
                 <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-[var(--dia-secondary)]">
-                  {guide.pattern}
+                  {activeGuide.pattern}
                 </span>
               </div>
-              <p className="text-sm text-[var(--dia-fg)]/90 leading-relaxed">{guide.summary}</p>
+              <p className="text-sm text-[var(--dia-fg)]/90 leading-relaxed">{activeGuide.summary}</p>
               <div className="flex flex-wrap gap-2 pt-1">
-                {guide.constraints.map((c) => (
+                {activeGuide.constraints.map((c) => (
                   <code
                     key={c}
                     className="px-2.5 py-1 rounded-md bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] font-mono text-[11px] text-[var(--dia-muted)]"
@@ -156,21 +212,28 @@ export default function ExplorePublicPage() {
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div className="inline-flex items-center gap-2 font-bold text-sm text-[var(--dia-fg)]">
                   <Lightbulb className="w-4 h-4 text-amber-400" />
-                  <span>5-Rung Socratic Hint Ladder ({hintsShown}/5)</span>
+                  <span>
+                    5-Rung Socratic Hint Ladder ({effectiveHintsShown}/{activeGuide.hints.length})
+                  </span>
                 </div>
-                {hintsShown < guide.hints.length && (
+                {effectiveHintsShown < maxHints ? (
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setHintsShown((n) => Math.min(guide.hints.length, n + 1))}
+                    onClick={() => setHintsShown((n) => Math.min(maxHints, n + 1))}
                   >
                     <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Unlock Rung {hintsShown + 1}</span>
+                    <span>Unlock Rung {effectiveHintsShown + 1}</span>
                   </Button>
-                )}
+                ) : !isAuthed ? (
+                  <Button variant="outline" size="sm" href="/login">
+                    <Lock className="w-3.5 h-3.5 text-[var(--dia-accent)]" />
+                    <span>Sign In for Rungs 3–5</span>
+                  </Button>
+                ) : null}
               </div>
               <div className="space-y-2">
-                {guide.hints.slice(0, hintsShown).map((hint, idx) => (
+                {activeGuide.hints.slice(0, effectiveHintsShown).map((hint, idx) => (
                   <div
                     key={idx}
                     className="p-3 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] text-xs leading-relaxed"
@@ -182,11 +245,27 @@ export default function ExplorePublicPage() {
                   </div>
                 ))}
               </div>
+              {!isAuthed && effectiveHintsShown >= maxHints && (
+                <div className="p-3 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[var(--dia-muted)]">
+                    Guest preview caps at Rung 2. Unlock Rungs 3–5 &amp; save progress with a free account.
+                  </span>
+                  <div className="flex gap-2">
+                    <Button variant="primary" size="sm" href="/register">
+                      Sign Up Free
+                    </Button>
+                    <Button variant="outline" size="sm" href="/login">
+                      Sign In
+                    </Button>
+                  </div>
+                </div>
+              )}
             </MotionCard>
 
             <BlurredSolutionExplorer
               solutions={blurred.solutions}
               approachesMeta={blurred.approachesMeta}
+              lockedStages={isAuthed ? [] : ['optimized', 'optimal']}
               onLoadIntoEditor={(code, lang) => {
                 setEditorLang(lang)
                 setEditorCode(code)
@@ -194,16 +273,20 @@ export default function ExplorePublicPage() {
             />
           </div>
 
-          {/* Right: Live Zero-Login Sandbox IDE */}
+          {/* Right: Live Sandbox IDE */}
           <div className="xl:col-span-6 space-y-4">
             <div className="flex items-center justify-between gap-2 px-1">
               <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-secondary)]">
                 <Code2 className="w-4 h-4" />
-                <span>Instant Guest Sandbox (Runs Locally on Your CPU)</span>
+                <span>
+                  {isAuthed
+                    ? 'Interactive Code Sandbox (Browser CPU / Local OS Kernel)'
+                    : 'Guest Sandbox Preview (Python 3 & JavaScript)'}
+                </span>
               </span>
             </div>
             <CodeEditorWorkspace
-              storageKey={`explore-${guide.id}`}
+              storageKey={`explore-${activeGuide.id}`}
               externalCode={editorCode}
               externalLanguage={editorLang}
             />

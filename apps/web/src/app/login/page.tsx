@@ -29,13 +29,19 @@ const OAUTH_BUTTONS = [
 ]
 
 export default function LoginPage() {
-  const { signIn, demoSignIn, refreshUser, submitting } = useAuth()
+  const { user, loading: authLoading, signIn, demoSignIn, refreshUser, submitting } = useAuth()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [formError, setFormError] = useState('')
   const [oauthBusy, setOauthBusy] = useState<string | null>(null)
   const oauthCompletedRef = useRef(false)
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      router.replace('/dashboard')
+    }
+  }, [authLoading, user, router])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -131,6 +137,17 @@ export default function LoginPage() {
       setFormError(err.message || `${provider} sign-in is currently unavailable.`)
       setOauthBusy(null)
     }
+  }
+
+  if (!authLoading && user) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <Navbar />
+        <div className="flex-1 flex items-center justify-center py-24">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[var(--dia-accent)]" />
+        </div>
+      </div>
+    )
   }
 
   return (
