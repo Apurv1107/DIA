@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     CODEFORCES_CLIENT_ID: str = ""
     CODEFORCES_CLIENT_SECRET: str = ""
 
+    # Bug Report & Notification Email Delivery
+    BUG_REPORT_TO_EMAIL: str = "apurv1107@gmail.com"
+    BUG_REPORT_FROM_EMAIL: str = "DIA Bug Reports <onboarding@resend.dev>"
+    RESEND_API_KEY: str = ""
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

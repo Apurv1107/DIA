@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.api.feedback_routes import ensure_bug_reports_table, router as feedback_router
 from app.api.routes import router as api_router, init_orchestration
 from app.core.config import settings
 from app.core.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware
@@ -51,6 +52,7 @@ async def lifespan(app_instance: FastAPI):
         settings.JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
 
     _ensure_profile_privacy_columns()
+    ensure_bug_reports_table(engine)
     provider_manager = ProviderManager()
     orchestration = OrchestrationService(provider_manager)
     init_orchestration(provider_manager, orchestration)
@@ -80,6 +82,7 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+app.include_router(feedback_router, prefix="/api/v1")
 app.include_router(execution_router)
 app.include_router(ingestion_router)
 app.include_router(testing_router)
