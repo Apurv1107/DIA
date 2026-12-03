@@ -55,6 +55,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         "ai": (25, 60),
         "ingest": (40, 60),
         "execute": (30, 60),
+        "feedback": (5, 300),
         "default": (240, 60),
     }
 
@@ -96,6 +97,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return "ingest"
         if p.startswith("/api/v1/execute"):
             return "execute"
+        if p.startswith("/api/v1/feedback"):
+            return "feedback"
         return "default"
 
     async def dispatch(self, request: Request, call_next) -> Response:

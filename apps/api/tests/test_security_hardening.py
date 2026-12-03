@@ -435,3 +435,98 @@ def test_profile_allow_cloud_compiler_defaults_false():
     col = Profile.__table__.columns["allow_cloud_compiler"]
     assert col.default.arg is False
     assert UserResponse.model_fields["allow_cloud_compiler"].default is False
+
+
+def test_bug_report_accepts_jpg_png_svg_pdf_and_dispatches_email():
+    from unittest.mock import AsyncMock, patch
+
+    RateLimitMiddleware.reset()
+    mock_send = AsyncMock(return_value=(True, "resend"))
+    with patch("app.api.feedback_routes._send_bug_report_email", new=mock_send):
+        r1 = client.post(
+            "/api/v1/feedback/bug-report",
+            data={
+                "title": "Visualizer cutoff on mobile viewport",
+                "category": "visualizers",
+                "severity": "high",
+                "steps_to_reproduce": "1. Open /visualizers\n2. Switch to DP Grid\n3. Observe scroll",
+                "expected_behavior": "Clean horizontal scroll inside table",
+                "actual_behavior": "Cell padding wraps",
+                "page_url": "https://dia-three-gray.vercel.app/visualizers",
+                "reporter_name": "Apurv",
+                "reporter_email": "tester@example.com",
+            },
+            files=[
+                ("attachments", ("screen 1.jpg", b"\xff\xd8\xff\xe0JPEGDATA", "image/jpeg")),
+                ("attachments", ("screen2.png", b"\x89PNG\r\n\x1a\nPNGDATA", "image/png")),
+                ("attachments", ("trace.pdf", b"%PDF-1.4\n%EOF", "application/pdf")),
+            ],
+        )
+        assert r1.status_code == 201, r1.text
+        d1 = r1.json()
+        assert d1["report_id"].startswith("BUG-")
+        assert d1["email_delivered"] is True
+        assert d1["delivery_channel"] == "resend"
+        assert d1["attachment_count"] == 3
+        dispatched = mock_send.await_args_list[-1].args[0]
+        assert [a["filename"] for a in dispatched["attachments"]] == [
+            "screen_1.jpg",
+            "screen2.png",
+            "trace.pdf",
+        ]
+
+        r_svg = client.post(
+            "/api/v1/feedback/bug-report",
+            data={
+                "title": "SVG diagram test report",
+                "steps_to_reproduce": "1. Attach clean SVG diagram screenshot\n2. Submit",
+            },
+            files=[
+                ("attachments", ("diagram.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>', "image/svg+xml")),
+            ],
+        )
+        assert r_svg.status_code == 201, r_svg.text
+        assert r_svg.json()["attachment_count"] == 1
+    RateLimitMiddleware.reset()
+
+
+def test_bug_report_rejects_malicious_svg_and_disallowed_extensions():
+    RateLimitMiddleware.reset()
+    base_data = {
+        "title": "Security upload test",
+        "steps_to_reproduce": "1. Try uploading unsafe or spoofed file attachment",
+    }
+
+    r_exe = client.post(
+        "/api/v1/feedback/bug-report",
+        data=base_data,
+        files=[("attachments", ("payload.exe", b"MZ\x90\x00", "application/octet-stream"))],
+    )
+    assert r_exe.status_code == 400
+
+    r_spoof_png = client.post(
+        "/api/v1/feedback/bug-report",
+        data=base_data,
+        files=[("attachments", ("fake.png", b"NOT_A_PNG_HEADER", "image/png"))],
+    )
+    assert r_spoof_png.status_code == 400
+
+    r_xss_svg = client.post(
+        "/api/v1/feedback/bug-report",
+        data=base_data,
+        files=[("attachments", ("xss.svg", b"<svg><script>alert(1)</script></svg>", "image/svg+xml"))],
+    )
+    assert r_xss_svg.status_code == 400
+
+    r_too_many = client.post(
+        "/api/v1/feedback/bug-report",
+        data=base_data,
+        files=[
+            ("attachments", ("a.png", b"\x89PNG\r\n\x1a\n1", "image/png")),
+            ("attachments", ("b.png", b"\x89PNG\r\n\x1a\n2", "image/png")),
+            ("attachments", ("c.png", b"\x89PNG\r\n\x1a\n3", "image/png")),
+            ("attachments", ("d.png", b"\x89PNG\r\n\x1a\n4", "image/png")),
+        ],
+    )
+    assert r_too_many.status_code == 400
+    RateLimitMiddleware.reset()

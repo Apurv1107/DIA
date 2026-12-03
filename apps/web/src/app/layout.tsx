@@ -4,6 +4,7 @@ import { Inter, JetBrains_Mono } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/ThemeProvider'
 import { AuthProvider } from '@/components/AuthProvider'
+import { BugReportWidget } from '@/components/BugReportWidget'
 import { InteractiveDpBackground } from '@/components/InteractiveDpBackground'
 
 const inter = Inter({
@@ -93,6 +94,7 @@ export default function RootLayout({
                     <Link href="/terms" className="hover:text-[var(--dia-fg)]">
                       Terms
                     </Link>
+                    <BugReportWidget />
                   </div>
                 </div>
               </footer>
