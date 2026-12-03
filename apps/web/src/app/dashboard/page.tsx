@@ -9,7 +9,6 @@ import { MotionCard } from '@/components/MotionCard'
 import { get } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { AuthGate } from '@/components/AuthGate'
-import { OnboardingTour } from '@/components/OnboardingTour'
 import { Problem, LearningRecord, PlatformConnection } from '@/types'
 import {
   Award,
@@ -192,17 +191,17 @@ function DashboardContent() {
               <Code2 className="w-3.5 h-3.5" />
               <span>Code Editor</span>
             </Button>
-            <Button variant="primary" size="sm" href="/problems/new">
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>Import Problem</span>
-            </Button>
+            <div data-tour="dash-import" className="inline-flex">
+              <Button variant="primary" size="sm" href="/problems/new">
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Import Problem</span>
+              </Button>
+            </div>
           </div>
         </div>
 
-        <OnboardingTour />
-
         {/* 6-KPI Stat Strip */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div data-tour="dash-kpis" className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           <MotionCard className="p-5">
             <div className="text-[var(--dia-muted)] text-[11px] font-mono uppercase font-semibold mb-1">
               Total Problems
@@ -261,7 +260,7 @@ function DashboardContent() {
         {/* Spaced-Repetition Queue + Difficulty & Pattern Mastery */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <MotionCard className="overflow-hidden">
-            <div className="p-4 border-b border-[var(--dia-border-subtle)] flex items-center justify-between gap-2">
+            <div data-tour="dash-revisions" className="p-4 border-b border-[var(--dia-border-subtle)] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-[var(--dia-accent)]" />
                 <h2 className="text-base font-bold">
@@ -378,7 +377,7 @@ function DashboardContent() {
         {/* Connected Judges + Quick Studio Launchpad */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <MotionCard className="p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div data-tour="dash-judges" className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Link2 className="w-4 h-4 text-[var(--dia-accent)]" />
                 <h2 className="text-base font-bold">Connected Coding Judges</h2>
@@ -426,7 +425,7 @@ function DashboardContent() {
           </MotionCard>
 
           <MotionCard className="p-5 space-y-3">
-            <div className="flex items-center gap-2">
+            <div data-tour="dash-launchpad" className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[var(--dia-accent)]" />
               <h2 className="text-base font-bold">Studio Quick Launchpad</h2>
             </div>

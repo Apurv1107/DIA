@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { useDiaTheme } from './ThemeProvider'
 import { Button } from './Button'
+import { hasSpotlightTourForPath } from './SpotlightGuide'
 import {
   BarChart3,
   BookOpen,
@@ -13,6 +14,7 @@ import {
   Compass,
   Cpu,
   Flame,
+  HelpCircle,
   LayoutDashboard,
   Link2,
   LogOut,
@@ -139,6 +141,18 @@ export function Navbar() {
           </div>
 
           <div className="hidden md:flex items-center gap-2">
+            {hasSpotlightTourForPath(pathname) && (
+              <button
+                type="button"
+                data-testid="page-guide-trigger"
+                onClick={() => window.dispatchEvent(new CustomEvent('dia-start-page-tour'))}
+                title="Start interactive per-page spotlight guide"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--dia-border)] bg-[var(--dia-sub)] text-[11px] font-mono font-semibold text-[var(--dia-accent)] hover:border-[var(--dia-accent)] transition-colors"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>Guide</span>
+              </button>
+            )}
             {user ? (
               <>
                 <Link
@@ -215,6 +229,19 @@ export function Navbar() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--dia-border-subtle)]">
             <div className="flex items-center gap-3 text-xs font-mono text-[var(--dia-muted)]">
+              {hasSpotlightTourForPath(pathname) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false)
+                    window.dispatchEvent(new CustomEvent('dia-start-page-tour'))
+                  }}
+                  className="inline-flex items-center gap-1 text-[var(--dia-accent)] font-semibold hover:underline"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>Guide</span>
+                </button>
+              )}
               <Link href="/privacy" onClick={() => setMobileOpen(false)} className="hover:text-[var(--dia-fg)]">
                 Privacy
               </Link>

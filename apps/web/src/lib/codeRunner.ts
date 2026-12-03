@@ -836,13 +836,59 @@ except Exception:
   })
 }
 
-const WANDBOX_COMPILER_MAP: Record<string, string> = {
-  cpp: 'gcc-head',
-  c: 'gcc-head-c',
-  rust: 'rust-head',
-  java: 'openjdk-head',
-  go: 'go-head',
-  python: 'cpython-head',
+const WANDBOX_COMPILER_CANDIDATES: Record<string, string[]> = {
+  cpp: ['gcc-head', 'gcc-13.2.0', 'gcc-12.3.0'],
+  c: ['gcc-head-c', 'gcc-13.2.0-c', 'gcc-12.3.0-c'],
+  rust: ['rust-1.100.0', 'rust-1.99.1', 'rust-1.98.1'],
+  java: ['openjdk-jdk-22+36', 'openjdk-jdk-21+35'],
+  go: ['go-1.27.4', 'go-1.26.11', 'go-1.25.14'],
+  python: ['cpython-head', 'cpython-3.13.18'],
+}
+
+const WANDBOX_LANG_LABEL: Record<string, string> = {
+  cpp: 'C++',
+  c: 'C',
+  rust: 'Rust',
+  java: 'Java',
+  go: 'Go',
+  python: 'Python',
+}
+
+let cachedWandboxList: Array<{ name?: string; language?: string }> | null = null
+
+async function resolveWandboxCompilers(language: EditorLanguage): Promise<string[]> {
+  const defaults = WANDBOX_COMPILER_CANDIDATES[language] || []
+  const targetLang = WANDBOX_LANG_LABEL[language]
+  if (!targetLang) return defaults
+
+  try {
+    if (!cachedWandboxList) {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 5000)
+      try {
+        const res = await fetch('https://wandbox.org/api/list.json', { signal: ctrl.signal })
+        if (res.ok) {
+          const parsed = await res.json()
+          if (Array.isArray(parsed)) {
+            cachedWandboxList = parsed
+          }
+        }
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    if (cachedWandboxList) {
+      const liveNames = cachedWandboxList
+        .filter((item) => item?.language === targetLang && typeof item?.name === 'string')
+        .map((item) => item.name as string)
+      if (liveNames.length > 0) {
+        return Array.from(new Set([...liveNames.slice(0, 3), ...defaults]))
+      }
+    }
+  } catch {
+    // Fall back to curated live defaults cleanly
+  }
+  return defaults
 }
 
 async function runViaWandboxFallback(
@@ -851,52 +897,71 @@ async function runViaWandboxFallback(
   stdin: string
 ): Promise<CodeRunResult> {
   const start = performance.now()
-  const compiler = WANDBOX_COMPILER_MAP[language]
-  if (!compiler) {
-    return {
-      status: 'unavailable',
-      stdout: '',
-      stderr: `Connect the DIA Local OS Kernel Runner (python apps/runner/dia_local_runner.py) to run ${language} locally.`,
-      runtimeMs: 0,
-      engine: 'Local Runner Required',
-    }
-  }
-
-  try {
-    const res = await fetch('https://wandbox.org/api/compile.json', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code: sourceCode,
-        compiler,
-        stdin,
-      }),
-    })
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`)
-    }
-    const data = await res.json()
-    const stdout = data.program_output || ''
-    const compErr = data.compiler_error || ''
-    const progErr = data.program_error || ''
-    const exitCode = Number(data.status ?? 0)
-    return {
-      status: compErr && exitCode !== 0 ? 'compilation_error' : exitCode === 0 ? 'success' : 'runtime_error',
-      stdout,
-      stderr: [compErr, progErr].filter(Boolean).join('\n'),
-      runtimeMs: Math.round(performance.now() - start),
-      engine: 'Cloud Compiler Fallback (Wandbox)',
-    }
-  } catch (err: any) {
+  const compilers = await resolveWandboxCompilers(language)
+  if (compilers.length === 0) {
     return {
       status: 'unavailable',
       stdout: '',
       stderr:
-        `Compiled runtime unreachable (${err?.message || 'network blocked'}). Start the Local OS Kernel Runner with:\n` +
-        `python apps/runner/dia_local_runner.py`,
-      runtimeMs: Math.round(performance.now() - start),
+        `Cloud compiler unavailable for ${language}. Click "Connect Kernel" above for 1-click native execution on your computer.`,
+      runtimeMs: 0,
       engine: 'Local OS Kernel Companion',
     }
+  }
+
+  // Wandbox compiles Java sources inside prog.java, so `public class <Name>` fails filename checks
+  const codeForWandbox =
+    language === 'java'
+      ? sourceCode.replace(/\bpublic\s+class\s+([A-Za-z_]\w*)/, 'class $1')
+      : sourceCode
+
+  let lastErr = 'network blocked or compiler busy'
+  const attempts = compilers.slice(0, 2)
+
+  for (const compiler of attempts) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 18000)
+    try {
+      const res = await fetch('https://wandbox.org/api/compile.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          code: codeForWandbox,
+          compiler,
+          stdin,
+        }),
+      })
+      if (!res.ok) {
+        lastErr = `HTTP ${res.status} (${compiler})`
+        continue
+      }
+      const data = await res.json()
+      const stdout = data.program_output || ''
+      const compErr = data.compiler_error || ''
+      const progErr = data.program_error || ''
+      const exitCode = Number(data.status ?? 0)
+      return {
+        status: compErr && exitCode !== 0 ? 'compilation_error' : exitCode === 0 ? 'success' : 'runtime_error',
+        stdout,
+        stderr: [compErr, progErr].filter(Boolean).join('\n'),
+        runtimeMs: Math.round(performance.now() - start),
+        engine: `Cloud Compiler Fallback (${compiler})`,
+      }
+    } catch (err: any) {
+      lastErr = err?.name === 'AbortError' ? 'timeout (>18s)' : err?.message || 'network blocked'
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  return {
+    status: 'unavailable',
+    stdout: '',
+    stderr:
+      `Cloud compiler unavailable (${lastErr}). Click "Connect Kernel" in the toolbar above to compile ${language} natively on your machine in 1 click (after the one-time 10s setup in User OS Kernel Bridge).`,
+    runtimeMs: Math.round(performance.now() - start),
+    engine: 'Local OS Kernel Companion',
   }
 }
 
@@ -986,7 +1051,7 @@ export async function runCodeLocally({
   return {
     status: 'unavailable',
     stdout: '',
-    stderr: `Connect DIA Local OS Kernel Runner (python apps/runner/dia_local_runner.py) to compile ${language} on your own OS kernel.`,
+    stderr: `Local OS Kernel is not connected and Cloud Fallback is off. Click "Connect Kernel" above for 1-click native compilation, or enable Wandbox Cloud Fallback inside the User OS Kernel Bridge tab.`,
     runtimeMs: 0,
     engine: 'Local OS Kernel Companion',
   }

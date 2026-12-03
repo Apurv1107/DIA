@@ -89,7 +89,7 @@ function ProblemsContent() {
 
           <div className="flex flex-wrap items-center gap-3">
             {problems.length > 0 && (
-              <>
+              <div data-tour="problems-search" className="flex flex-wrap items-center gap-3">
                 <input
                   type="search"
                   value={searchQuery}
@@ -113,12 +113,14 @@ function ProblemsContent() {
                     </button>
                   ))}
                 </div>
-              </>
+              </div>
             )}
-            <Button variant="primary" href="/problems/new">
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>Import Problem</span>
-            </Button>
+            <div data-tour="problems-import" className="inline-flex">
+              <Button variant="primary" href="/problems/new">
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Import Problem</span>
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -153,7 +155,7 @@ function ProblemsContent() {
             </Button>
           </MotionCard>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 items-stretch">
+          <div data-tour="problems-grid" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 items-stretch">
             {filteredProblems.map((p) => {
               const tags = Array.isArray(p.tags) ? p.tags.filter(Boolean) : []
               const visibleTags = tags.slice(0, 4)

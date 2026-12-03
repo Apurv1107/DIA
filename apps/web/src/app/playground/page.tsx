@@ -89,7 +89,7 @@ export default function CodePlaygroundPage() {
         </div>
 
         {/* Preset Quick-Load Snippets */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div data-tour="playground-snippets" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {QUICK_SNIPPETS.map((s) => {
             const locked = !isAuthed && !GUEST_SNIPPET_LANGS.has(s.lang)
             return (

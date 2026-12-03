@@ -119,7 +119,7 @@ export default function ExplorePublicPage() {
         </div>
 
         {/* Pattern Guide Selector */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div data-tour="explore-guides" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {PUBLIC_DSA_GUIDES.map((item, idx) => {
             const active = item.id === activeGuide.id
             const locked = !isAuthed && idx > 0
@@ -208,6 +208,7 @@ export default function ExplorePublicPage() {
             </MotionCard>
 
             {/* 5-Rung Socratic Hint Ladder */}
+            <div data-tour="explore-hints">
             <MotionCard className="p-6 rounded-2xl space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div className="inline-flex items-center gap-2 font-bold text-sm text-[var(--dia-fg)]">
@@ -261,6 +262,7 @@ export default function ExplorePublicPage() {
                 </div>
               )}
             </MotionCard>
+            </div>
 
             <BlurredSolutionExplorer
               solutions={blurred.solutions}

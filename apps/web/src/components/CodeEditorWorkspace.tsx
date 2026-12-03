@@ -682,7 +682,7 @@ export function CodeEditorWorkspace({
       {/* Console / Stdin / Kernel Companion Drawer */}
       <div className="p-4 bg-[var(--dia-surface-solid)] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--dia-border-subtle)] pb-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+          <div data-tour="editor-console-tabs" className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
             {(
               [
                 { id: 'output', label: 'Console Output' },
