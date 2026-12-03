@@ -30,11 +30,13 @@ export function BlurredSolutionExplorer({
   approachesMeta = [],
   onLoadIntoEditor,
   onRevealCode,
+  lockedStages = [],
 }: {
   solutions: Solution[]
   approachesMeta?: Array<Record<string, any>>
   onLoadIntoEditor?: (code: string, language: 'python' | 'cpp' | 'rust') => void
   onRevealCode?: (approachType: string) => void
+  lockedStages?: string[]
 }) {
   const availableApproaches = Array.from(
     new Set(solutions.map((s) => s.approach_type))
@@ -70,7 +72,8 @@ export function BlurredSolutionExplorer({
     (a) => a.approach_type === activeSolution?.approach_type
   )
 
-  const isRevealed = Boolean(revealedStages[activeApproach])
+  const isStageLocked = lockedStages.includes(activeApproach)
+  const isRevealed = Boolean(revealedStages[activeApproach]) && !isStageLocked
   const stageMeta = STAGE_META[activeApproach] || {
     label: activeApproach,
     short: activeApproach,
@@ -303,6 +306,11 @@ export function BlurredSolutionExplorer({
                       </Button>
                     )}
                   </>
+                ) : isStageLocked ? (
+                  <Button variant="primary" size="sm" href="/login">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Sign In to Unlock {stageMeta.short}</span>
+                  </Button>
                 ) : (
                   <Button
                     variant="primary"
@@ -338,24 +346,47 @@ export function BlurredSolutionExplorer({
                     <div className="w-9 h-9 rounded-full bg-[var(--dia-sub)] border border-[var(--dia-border)] flex items-center justify-center mx-auto text-[var(--dia-accent)]">
                       <Lock className="w-4 h-4" />
                     </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-[var(--dia-fg)]">
-                        {stageMeta.short} Code Protected
-                      </h3>
-                      <p className="text-xs text-[var(--dia-muted)] mt-1">
-                        Try coding it yourself first! Reveal this stage anytime if you want a hint or reference check.
-                      </p>
-                    </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      data-testid="reveal-code-btn"
-                      onClick={() => handleRevealStage(activeApproach)}
-                      className="w-full"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Reveal {stageMeta.short} Code</span>
-                    </Button>
+                    {isStageLocked ? (
+                      <>
+                        <div>
+                          <h3 className="text-sm font-bold text-[var(--dia-fg)]">
+                            {stageMeta.short} Solution Requires Account
+                          </h3>
+                          <p className="text-xs text-[var(--dia-muted)] mt-1">
+                            Guest preview includes Brute Force reference. Sign in free to unblur {stageMeta.short} solutions across Python, C++, and Rust.
+                          </p>
+                        </div>
+                        <div className="flex gap-2 justify-center">
+                          <Button variant="primary" size="sm" href="/register">
+                            Create Free Account
+                          </Button>
+                          <Button variant="outline" size="sm" href="/login">
+                            Sign In
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <h3 className="text-sm font-bold text-[var(--dia-fg)]">
+                            {stageMeta.short} Code Protected
+                          </h3>
+                          <p className="text-xs text-[var(--dia-muted)] mt-1">
+                            Try coding it yourself first! Reveal this stage anytime if you want a hint or reference check.
+                          </p>
+                        </div>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          data-testid="reveal-code-btn"
+                          onClick={() => handleRevealStage(activeApproach)}
+                          className="w-full"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Reveal {stageMeta.short} Code</span>
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
               )}

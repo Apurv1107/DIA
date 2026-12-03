@@ -29,7 +29,7 @@ const OAUTH_BUTTONS = [
 ]
 
 export default function RegisterPage() {
-  const { signUp, refreshUser, submitting } = useAuth()
+  const { user, loading: authLoading, signUp, refreshUser, submitting } = useAuth()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -37,6 +37,12 @@ export default function RegisterPage() {
   const [formError, setFormError] = useState('')
   const [oauthBusy, setOauthBusy] = useState<string | null>(null)
   const oauthCompletedRef = useRef(false)
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      router.replace('/dashboard')
+    }
+  }, [authLoading, user, router])
 
   useEffect(() => {
     const handleOAuthComplete = async (data: {
@@ -120,6 +126,17 @@ export default function RegisterPage() {
       setFormError(err.message || `${provider} sign-up is currently unavailable.`)
       setOauthBusy(null)
     }
+  }
+
+  if (!authLoading && user) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <Navbar />
+        <div className="flex-1 flex items-center justify-center py-24">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[var(--dia-accent)]" />
+        </div>
+      </div>
+    )
   }
 
   return (

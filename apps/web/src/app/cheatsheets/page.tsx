@@ -1,8 +1,11 @@
-import Link from 'next/link'
+'use client'
+
+import { useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { MotionCard } from '@/components/MotionCard'
 import { Button } from '@/components/Button'
-import { BookOpen, Code2, Compass, Zap } from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
+import { BarChart3, BookOpen, Check, Code2, Compass, Copy, Lock, RotateCcw, Zap } from 'lucide-react'
 
 const PATTERN_MATRIX = [
   {
@@ -49,7 +52,57 @@ const PATTERN_MATRIX = [
   },
 ]
 
+const STARTER_TEMPLATES = [
+  {
+    id: 'cpp-io',
+    title: 'C++20 FAST I/O',
+    code: `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+    // Use long long for prefix/DP sums > 2e9
+}`,
+  },
+  {
+    id: 'py-rec',
+    title: 'PYTHON 3 RECURSION + STDIN',
+    code: `import sys
+sys.setrecursionlimit(200_000)
+input = sys.stdin.readline
+
+# Binary Search invariant: lo < hi, hi = mid`,
+  },
+  {
+    id: 'rust-buf',
+    title: 'RUST COMPETITIVE BUFFER',
+    code: `use std::io::{self, Read};
+
+fn main() {
+    let mut buf = String::new();
+    io::stdin().read_to_string(&mut buf).unwrap();
+    let mut it = buf.split_whitespace();
+}`,
+  },
+]
+
 export default function CheatSheetsPage() {
+  const { user, loading: authLoading } = useAuth()
+  const isAuthed = Boolean(user)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+
+  async function handleCopyTemplate(id: string, code: string) {
+    if (!isAuthed) return
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedId(id)
+      setTimeout(() => setCopiedId(null), 1800)
+    } catch {
+      // Clipboard blocked
+    }
+  }
+
   return (
     <div className="min-h-screen">
       <Navbar />
@@ -58,7 +111,11 @@ export default function CheatSheetsPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-[var(--dia-accent)] mb-1">
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Public Reference · Zero Sign-In</span>
+              <span>
+                {isAuthed
+                  ? 'Studio Reference · Full Template Access'
+                  : 'Public Reference · Constraint-to-Pattern Matrix'}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--dia-fg)]">
               DSA Pattern Recognition &amp; Complexity Cheat Sheets
@@ -79,9 +136,9 @@ export default function CheatSheetsPage() {
           </div>
         </div>
 
-        {/* Pattern Signal Decision Table */}
+        {/* Pattern Signal Decision Table (Free for All Visitors) */}
         <MotionCard className="overflow-hidden rounded-2xl">
-          <div className="p-5 border-b border-[var(--dia-border-subtle)] flex items-center justify-between">
+          <div className="p-5 border-b border-[var(--dia-border-subtle)] flex items-center justify-between gap-3 flex-wrap">
             <h2 className="text-base font-bold text-[var(--dia-fg)]">
               Constraint-to-Pattern Decision Matrix
             </h2>
@@ -115,63 +172,126 @@ export default function CheatSheetsPage() {
           </div>
         </MotionCard>
 
-        {/* Competitive Programming Fast Starter Templates */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <MotionCard className="p-5 rounded-2xl space-y-2">
-            <div className="font-mono text-xs font-bold text-[var(--dia-accent)]">C++20 FAST I/O</div>
-            <pre className="p-3 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] font-mono text-xs overflow-x-auto text-[var(--dia-fg)]">
-{`#include <bits/stdc++.h>
-using namespace std;
+        {/* Competitive Programming Starter Templates (Blur-gated for guests) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[var(--dia-fg)]">
+              Competitive I/O &amp; Recursion Boilerplates
+            </h2>
+            {!isAuthed && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--dia-accent)]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Sign in free to unlock &amp; copy templates</span>
+              </span>
+            )}
+          </div>
 
-int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-    // Use long long for prefix/DP sums > 2e9
-}`}
-            </pre>
-          </MotionCard>
+          <div className="relative">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {STARTER_TEMPLATES.map((tpl) => (
+                <MotionCard key={tpl.id} className="p-5 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-mono text-xs font-bold text-[var(--dia-accent)]">
+                      {tpl.title}
+                    </div>
+                    {isAuthed && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleCopyTemplate(tpl.id, tpl.code)}
+                      >
+                        {copiedId === tpl.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedId === tpl.id ? 'Copied' : 'Copy'}</span>
+                      </Button>
+                    )}
+                  </div>
+                  <pre
+                    className={`p-3 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] font-mono text-xs overflow-x-auto text-[var(--dia-fg)] ${
+                      !isAuthed ? 'blur-[6px] select-none pointer-events-none opacity-65' : ''
+                    }`}
+                  >
+                    {tpl.code}
+                  </pre>
+                </MotionCard>
+              ))}
+            </div>
 
-          <MotionCard className="p-5 rounded-2xl space-y-2">
-            <div className="font-mono text-xs font-bold text-[var(--dia-accent)]">PYTHON 3 RECURSION + STDIN</div>
-            <pre className="p-3 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] font-mono text-xs overflow-x-auto text-[var(--dia-fg)]">
-{`import sys
-sys.setrecursionlimit(200_000)
-input = sys.stdin.readline
-
-# Binary Search invariant: lo < hi, hi = mid`}
-            </pre>
-          </MotionCard>
-
-          <MotionCard className="p-5 rounded-2xl space-y-2">
-            <div className="font-mono text-xs font-bold text-[var(--dia-accent)]">RUST COMPETITIVE BUFFER</div>
-            <pre className="p-3 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] font-mono text-xs overflow-x-auto text-[var(--dia-fg)]">
-{`use std::io::{self, Read};
-
-fn main() {
-    let mut buf = String::new();
-    io::stdin().read_to_string(&mut buf).unwrap();
-    let mut it = buf.split_whitespace();
-}`}
-            </pre>
-          </MotionCard>
+            {!authLoading && !isAuthed && (
+              <div className="mt-4 p-5 rounded-2xl bg-[var(--dia-surface-solid)] border border-[var(--dia-border)] flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[var(--dia-sub)] border border-[var(--dia-border)] flex items-center justify-center text-[var(--dia-accent)] shrink-0">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-[var(--dia-fg)]">
+                      Starter Templates Locked for Guests
+                    </div>
+                    <p className="text-xs text-[var(--dia-muted)]">
+                      Create a free account or sign in to unlock C++20, Python 3 recursion, and Rust competitive templates.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <Button variant="primary" size="sm" href="/register">
+                    Create Free Account
+                  </Button>
+                  <Button variant="outline" size="sm" href="/login">
+                    Sign In
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
+        {/* Auth-Aware Bottom CTA (Zero login prompts when logged in) */}
         <MotionCard className="p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-[var(--dia-fg)]">
-              Want AI-powered SM-2 revision tracking on your weak patterns?
-            </h2>
-            <p className="text-xs text-[var(--dia-muted)] mt-0.5">
-              Sign in or try an isolated Demo session to track confidence ratings and verify official judge solves.
-            </p>
-          </div>
-          <Link
-            href="/register"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--dia-accent-strong)] text-[var(--dia-accent-fg)] font-semibold text-xs shrink-0"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>Start Free Workspace</span>
-          </Link>
+          {isAuthed ? (
+            <>
+              <div>
+                <h2 className="text-base font-bold text-[var(--dia-fg)]">
+                  Ready to drill your weakest DSA patterns with SM-2 spaced repetition?
+                </h2>
+                <p className="text-xs text-[var(--dia-muted)] mt-0.5">
+                  Jump straight to your overdue revision queue or inspect your pattern mastery analytics.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <Button variant="primary" size="sm" href="/revisions">
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Open Revision Queue</span>
+                </Button>
+                <Button variant="outline" size="sm" href="/analytics">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>View Analytics</span>
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <h2 className="text-base font-bold text-[var(--dia-fg)]">
+                  Want AI-powered SM-2 revision tracking on your weak patterns?
+                </h2>
+                <p className="text-xs text-[var(--dia-muted)] mt-0.5">
+                  Sign in or try an isolated Demo session to track confidence ratings and verify official judge solves.
+                </p>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <Button variant="primary" size="sm" href="/register">
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Start Free Workspace</span>
+                </Button>
+                <Button variant="outline" size="sm" href="/login">
+                  <span>Sign In</span>
+                </Button>
+              </div>
+            </>
+          )}
         </MotionCard>
       </main>
     </div>

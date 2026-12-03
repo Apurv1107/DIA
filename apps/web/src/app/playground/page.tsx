@@ -5,9 +5,13 @@ export const dynamic = 'force-dynamic'
 import { useState } from 'react'
 import { Navbar } from '@/components/Navbar'
 import { MotionCard } from '@/components/MotionCard'
+import { Button } from '@/components/Button'
 import { CodeEditorWorkspace } from '@/components/CodeEditorWorkspace'
+import { useAuth } from '@/hooks/useAuth'
 import { EditorLanguage } from '@/lib/codeRunner'
-import { Code2, Cpu, Sparkles } from 'lucide-react'
+import { Code2, Cpu, Lock, Sparkles } from 'lucide-react'
+
+const GUEST_SNIPPET_LANGS = new Set<EditorLanguage>(['python', 'javascript'])
 
 const QUICK_SNIPPETS: Array<{
   title: string
@@ -42,8 +46,11 @@ const QUICK_SNIPPETS: Array<{
 ]
 
 export default function CodePlaygroundPage() {
+  const { user, loading: authLoading } = useAuth()
+  const isAuthed = Boolean(user)
   const [injectedCode, setInjectedCode] = useState<string | null>(null)
   const [injectedLang, setInjectedLang] = useState<EditorLanguage | null>(null)
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null)
 
   return (
     <div className="min-h-screen">
@@ -53,44 +60,91 @@ export default function CodePlaygroundPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold uppercase text-[var(--dia-accent)] mb-1">
               <Cpu className="w-3.5 h-3.5" />
-              <span>User-Device Kernel &amp; Browser CPU Sandbox</span>
+              <span>
+                {isAuthed
+                  ? 'User-Device Kernel & Browser CPU Sandbox'
+                  : 'Guest Sandbox Preview · Python 3 & JavaScript'}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--dia-fg)] inline-flex items-center gap-2.5">
               <Code2 className="w-7 h-7 text-[var(--dia-accent)]" />
               <span>Multi-Language Code Editor</span>
             </h1>
             <p className="text-sm text-[var(--dia-muted)] mt-1">
-              Test C++, Python, C, Java, JavaScript, TypeScript, Rust, GDScript, and Go independently using your own browser runtime or paired local OS kernel.
+              {isAuthed
+                ? 'Test C++, Python, C, Java, JavaScript, TypeScript, Rust, GDScript, and Go independently using your own browser runtime or paired local OS kernel.'
+                : 'Guests can run Python 3 (Pyodide) and JavaScript directly in-browser. Sign in free to unlock all 9 languages, Local OS Kernel, Stress Test, and Big-O Profiler.'}
             </p>
           </div>
+          {!authLoading && !isAuthed && (
+            <div className="flex gap-2 shrink-0">
+              <Button variant="primary" size="sm" href="/register">
+                Unlock All 9 Languages
+              </Button>
+              <Button variant="outline" size="sm" href="/login">
+                Sign In
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Preset Quick-Load Snippets */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {QUICK_SNIPPETS.map((s) => (
-            <MotionCard key={s.title} className="rounded-xl">
-              <button
-                type="button"
-                onClick={() => {
-                  setInjectedLang(s.lang)
-                  setInjectedCode(s.code)
-                }}
-                className="w-full text-left p-3.5 space-y-1 hover:opacity-100"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3 text-[var(--dia-accent)]" />
-                    {s.title}
-                  </span>
-                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--dia-sub)] text-[var(--dia-secondary)]">
-                    {s.lang}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[var(--dia-muted)]">{s.desc}</p>
-              </button>
-            </MotionCard>
-          ))}
+          {QUICK_SNIPPETS.map((s) => {
+            const locked = !isAuthed && !GUEST_SNIPPET_LANGS.has(s.lang)
+            return (
+              <MotionCard key={s.title} className={`rounded-xl ${locked ? 'opacity-80' : ''}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (locked) {
+                      setLockedNotice(
+                        `${s.title} (${s.lang.toUpperCase()}) requires a free DIA account. Sign in to unlock C++, Rust, Java, Go, TypeScript, and GDScript.`
+                      )
+                      return
+                    }
+                    setLockedNotice(null)
+                    setInjectedLang(s.lang)
+                    setInjectedCode(s.code)
+                  }}
+                  className="w-full text-left p-3.5 space-y-1 hover:opacity-100"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--dia-fg)] inline-flex items-center gap-1.5">
+                      {locked ? (
+                        <Lock className="w-3 h-3 text-[var(--dia-accent)]" />
+                      ) : (
+                        <Sparkles className="w-3 h-3 text-[var(--dia-accent)]" />
+                      )}
+                      {s.title}
+                    </span>
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--dia-sub)] text-[var(--dia-secondary)]">
+                      {s.lang}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--dia-muted)]">{s.desc}</p>
+                </button>
+              </MotionCard>
+            )
+          })}
         </div>
+
+        {lockedNotice && !isAuthed && (
+          <MotionCard className="p-4 rounded-xl border-[var(--dia-accent)]/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-[var(--dia-fg)]">
+              <Lock className="w-4 h-4 text-[var(--dia-accent)] shrink-0" />
+              <span>{lockedNotice}</span>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button variant="primary" size="sm" href="/register">
+                Create Free Account
+              </Button>
+              <Button variant="outline" size="sm" href="/login">
+                Sign In
+              </Button>
+            </div>
+          </MotionCard>
+        )}
 
         <CodeEditorWorkspace
           storageKey="standalone-playground"
