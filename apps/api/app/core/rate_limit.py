@@ -12,6 +12,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Match
 
 from app.core.config import settings
 
@@ -111,6 +112,20 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def _find_route_endpoint(routes, scope):
+    """Resolve endpoint callable recursively across FastAPI 0.165 _IncludedRouter trees."""
+    for route in routes:
+        if hasattr(route, "effective_candidates"):
+            found = _find_route_endpoint(route.effective_candidates(), scope)
+            if found is not None:
+                return found
+            continue
+        match, _ = route.matches(scope)
+        if match == Match.FULL and hasattr(route, "endpoint"):
+            return route.endpoint
+    return None
+
+
 class DIARateLimitMiddleware(SlowAPIMiddleware):
     """SlowAPI middleware with safe exemptions for OPTIONS preflight, /health, and test toggle."""
 
@@ -136,10 +151,22 @@ class DIARateLimitMiddleware(SlowAPIMiddleware):
         ):
             return await call_next(request)
 
+        handler = _find_route_endpoint(request.app.routes, request.scope)
+        if handler is not None:
+            route_name = f"{handler.__module__}.{handler.__name__}"
+            if route_name in limiter._exempt_routes:
+                return await call_next(request)
+
         try:
-            return await super().dispatch(request, call_next)
+            # Enforce both route-level @limiter.limit decorators and default limits
+            # BEFORE FastAPI dependency injection (get_db/get_current_user) so failing
+            # dependencies (e.g. 503/401) cannot bypass rate limiting or cause double-checks.
+            limiter._check_request_limit(request, handler, in_middleware=False)
+            request.state._rate_limiting_complete = True
         except RateLimitExceeded as exc:
             return rate_limit_exceeded_handler(request, exc)
+
+        return await call_next(request)
 
 
 RateLimitMiddleware = DIARateLimitMiddleware
