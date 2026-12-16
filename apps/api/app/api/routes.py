@@ -2,12 +2,13 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func, or_
 
 from app.api.deps import DbSession, CurrentUser
+from app.core.rate_limit import limiter
 from app.models import Problem, ProblemAnalysis, Solution, LearningRecord, Profile
 from app.providers.base import LLMError
 from app.providers.manager import ProviderManager
@@ -240,7 +241,9 @@ def list_analyses(
     response_model=Dict[str, Any],
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("15/minute")
 async def analyze_problem_full(
+    request: Request,
     problem_id: UUID,
     current_user: CurrentUser,
     db: DbSession,
@@ -271,7 +274,11 @@ async def analyze_problem_full(
         )
         return result
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        _logger.warning("Analysis pipeline validation failure: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid analysis request parameters.",
+        )
     except LLMError as e:
         logger = logging.getLogger(__name__)
         logger.warning("LLM provider failure during analysis (%s): %s", e.provider, e)
@@ -298,7 +305,9 @@ class VisualizeRequest(BaseModel):
     response_model=Dict[str, Any],
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("15/minute")
 async def visualize_problem_algorithm(
+    request: Request,
     problem_id: UUID,
     payload: VisualizeRequest,
     current_user: CurrentUser,
@@ -341,7 +350,9 @@ async def visualize_problem_algorithm(
     response_model=Dict[str, Any],
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("15/minute")
 async def generate_problem_audio_explainer(
+    request: Request,
     problem_id: UUID,
     current_user: CurrentUser,
     db: DbSession,
@@ -627,7 +638,9 @@ def _static_code_review(language: str, source_code: str, problem_title: str) -> 
 
 
 @router.post("/problems/{problem_id}/review-code", response_model=Dict[str, Any])
+@limiter.limit("15/minute")
 async def review_user_code(
+    request: Request,
     problem_id: UUID,
     payload: CodeReviewRequest,
     current_user: CurrentUser,

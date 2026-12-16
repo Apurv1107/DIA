@@ -1,8 +1,9 @@
 """API routes for advanced testing: boundary, randomized, differential."""
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, Request, status, Depends
 from pydantic import BaseModel, Field, field_validator, model_validator
 from app.api.deps import DbSession, CurrentUser
+from app.core.rate_limit import limiter
 from app.testing.generator import (
     BoundaryGenerator,
     RandomizedGenerator,
@@ -18,6 +19,12 @@ class BoundaryRequest(BaseModel):
     min_val: int = Field(default=-10**9, ge=-10**12, le=10**12)
     max_val: int = Field(default=10**9, ge=-10**12, le=10**12)
     max_len: int = Field(default=100, ge=1, le=500)
+
+    @model_validator(mode="after")
+    def validate_min_max(self) -> "BoundaryRequest":
+        if self.min_val > self.max_val:
+            raise ValueError("min_val must be <= max_val")
+        return self
 
 
 class RandomizedRequest(BaseModel):
@@ -58,39 +65,49 @@ class DifferentialRequest(BaseModel):
     max_val: int = Field(default=1000, ge=-10**9, le=10**9)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
+    @model_validator(mode="after")
+    def validate_min_max(self) -> "DifferentialRequest":
+        if self.min_val > self.max_val:
+            raise ValueError("min_val must be <= max_val")
+        return self
+
 
 @router.post("/boundary", response_model=List[Dict[str, Any]])
+@limiter.limit("10/minute")
 async def generate_boundary_tests(
-    request: BoundaryRequest,
+    request: Request,
+    payload: BoundaryRequest,
     current_user: CurrentUser,
 ):
     """Generate boundary/edge-case test inputs."""
     gen = BoundaryGenerator()
     tests = []
 
-    for val in gen.integer_boundaries(request.min_val, request.max_val):
+    for val in gen.integer_boundaries(payload.min_val, payload.max_val):
         tests.append({"input_data": val, "test_type": "boundary"})
-    for val in gen.string_boundaries(request.max_len):
+    for val in gen.string_boundaries(payload.max_len):
         tests.append({"input_data": val, "test_type": "boundary"})
-    for val in gen.array_boundaries(request.max_len, request.min_val, request.max_val):
+    for val in gen.array_boundaries(payload.max_len, payload.min_val, payload.max_val):
         tests.append({"input_data": val, "test_type": "boundary"})
 
     return tests
 
 
 @router.post("/randomized", response_model=List[Dict[str, Any]])
+@limiter.limit("10/minute")
 async def generate_randomized_tests(
-    request: RandomizedRequest,
+    request: Request,
+    payload: RandomizedRequest,
     current_user: CurrentUser,
 ):
     """Generate randomized test inputs within constraints."""
-    gen = RandomizedGenerator(seed=request.seed)
+    gen = RandomizedGenerator(seed=payload.seed)
     tests = []
-    count_range = tuple(request.count_range) if request.count_range else (1, 100)
+    count_range = tuple(payload.count_range) if payload.count_range else (1, 100)
 
-    for _ in range(request.count):
+    for _ in range(payload.count):
         tests.append({
-            "input_data": gen.random_array(request.min_val, request.max_val, count_range),
+            "input_data": gen.random_array(payload.min_val, payload.max_val, count_range),
             "test_type": "randomized",
         })
 
@@ -98,23 +115,27 @@ async def generate_randomized_tests(
 
 
 @router.post("/suite", response_model=Dict[str, List[Dict[str, Any]]])
+@limiter.limit("10/minute")
 async def generate_test_suite_endpoint(
-    request: TestSuiteRequest,
+    request: Request,
+    payload: TestSuiteRequest,
     current_user: CurrentUser,
 ):
     """Generate a complete test suite (sample + boundary + randomized)."""
     return generate_test_suite(
-        problem_title=request.problem_title,
-        constraints=request.constraints,
-        examples=request.examples,
-        num_randomized=request.num_randomized,
-        seed=request.seed,
+        problem_title=payload.problem_title,
+        constraints=payload.constraints,
+        examples=payload.examples,
+        num_randomized=payload.num_randomized,
+        seed=payload.seed,
     )
 
 
 @router.post("/differential", response_model=Dict[str, Any])
+@limiter.limit("10/minute")
 async def run_differential_test(
-    request: DifferentialRequest,
+    request: Request,
+    payload: DifferentialRequest,
     current_user: CurrentUser,
 ):
     """Run differential testing: generate inputs and compare two implementations.
@@ -123,14 +144,14 @@ async def run_differential_test(
     against both implementations. The comparison logic is provided client-side
     since code execution is handled separately through the execution sandbox.
     """
-    gen = RandomizedGenerator(seed=request.seed)
-    tester = DifferentialTester(seed=request.seed)
+    gen = RandomizedGenerator(seed=payload.seed)
+    tester = DifferentialTester(seed=payload.seed)
 
     inputs = tester.generate_inputs(
-        request.num_cases,
+        payload.num_cases,
         gen,
-        request.min_val,
-        request.max_val,
+        payload.min_val,
+        payload.max_val,
     )
 
     return {

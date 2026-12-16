@@ -12,7 +12,7 @@ class ProblemAnalysisBase(BaseModel):
 
 
 class ProblemAnalysisCreate(ProblemAnalysisBase):
-    problem_id: Optional[UUID] = None
+    pass
 
 
 class ProblemAnalysisResponse(ProblemAnalysisBase):

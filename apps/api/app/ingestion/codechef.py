@@ -10,7 +10,11 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
+from app.ingestion.platform_detector import detect_platform
+
 logger = logging.getLogger(__name__)
+
+_SAFE_HANDLE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 CC_API_BASE = "https://www.codechef.com/api/contests"
 
@@ -74,6 +78,8 @@ def _clean_text(raw: str) -> str:
 
 async def fetch_problem(url: str) -> Optional[Dict[str, Any]]:
     """Fetch structured problem data from CodeChef's public JSON API."""
+    if detect_platform(url).platform != "codechef":
+        return None
     extracted = _extract_contest_and_code(url)
     if not extracted:
         return None
@@ -86,7 +92,7 @@ async def fetch_problem(url: str) -> Optional[Dict[str, Any]]:
     data = None
     async with httpx.AsyncClient(
         timeout=20,
-        follow_redirects=True,
+        follow_redirects=False,
         headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"},
     ) as client:
         for ep in endpoints:
@@ -194,12 +200,12 @@ async def search_catalog(
 async def fetch_user_profile(handle: str) -> Optional[Dict[str, Any]]:
     """Check CodeChef public profile and extract rating + solved problem codes."""
     clean = handle.strip()
-    if not clean:
+    if not _SAFE_HANDLE_RE.fullmatch(clean):
         return None
     try:
         async with httpx.AsyncClient(
             timeout=15,
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"},
         ) as client:
             resp = await client.get(f"https://www.codechef.com/users/{clean}")
@@ -254,4 +260,4 @@ async def check_user_solved_problem(
 
 
 def is_codechef_url(url: str) -> bool:
-    return "codechef.com" in url.lower() or "codechef.in" in url.lower()
+    return detect_platform(url).platform == "codechef"

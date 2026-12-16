@@ -139,3 +139,10 @@ export async function del(path: string): Promise<void> {
   const res = await apiRequest(path, { method: 'DELETE' })
   if (!res.ok) throw new Error(await extractErrorMessage(res))
 }
+
+export async function logoutSession(refreshToken?: string | null): Promise<void> {
+  await apiRequest('/api/v1/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+  })
+}

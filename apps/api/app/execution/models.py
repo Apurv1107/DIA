@@ -8,8 +8,6 @@ class CodeExecutionRequest(BaseModel):
     language: str  # "python" or "cpp"
     test_input: Optional[str] = Field(default="", max_length=65536)
     timeout: Optional[int] = Field(default=15, ge=1, le=30)
-    memory: Optional[str] = "128m"
-    cpus: Optional[str] = "0.5"
 
 
 class CodeExecutionResponse(BaseModel):

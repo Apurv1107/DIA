@@ -1,20 +1,90 @@
-"""HTTP security headers, X-Request-ID correlation & bounded sliding-window rate-limiting."""
+"""HTTP security headers, X-Request-ID correlation & slowapi rate-limiting."""
 
+import logging
 import os
 import re
-import threading
-import time
 import uuid
-from collections import OrderedDict, deque
-from typing import Deque, Dict, Tuple
+from typing import Dict, Tuple
 
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Match
 
 from app.core.config import settings
 
+logger = logging.getLogger(__name__)
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _client_ip(request: Request) -> str:
+    """Extract client IP safely (Cloudflare / X-Real-IP / rightmost proxy-appended XFF)."""
+    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf_ip:
+        return cf_ip
+    real_ip = (request.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        return real_ip
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
+    if request.client and request.client.host:
+        return request.client.host
+    return "127.0.0.1"
+
+
+def _rate_limit_storage_uri() -> str:
+    redis_url = settings.REDIS_URL.strip()
+    if redis_url:
+        return redis_url
+    return "memory://"
+
+
+limiter = Limiter(
+    key_func=_client_ip,
+    storage_uri=_rate_limit_storage_uri(),
+    headers_enabled=False,
+    default_limits=["240/minute"],
+)
+
+
+def _extract_retry_after(exc: RateLimitExceeded) -> str:
+    """Compute Retry-After seconds from RateLimitExceeded limit metadata."""
+    try:
+        limit_obj = getattr(exc, "limit", None)
+        if limit_obj and hasattr(limit_obj, "limit"):
+            granularity = getattr(limit_obj.limit, "granularity", None)
+            if granularity and len(granularity) >= 1:
+                seconds = int(granularity[0])
+                if seconds > 0:
+                    return str(seconds)
+    except Exception:
+        pass
+    return "60"
+
+
+def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    """Return consistent JSON 429 response with Retry-After header."""
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Too many requests. Please slow down."},
+        headers={"Retry-After": _extract_retry_after(exc)},
+    )
+
+
+def reset_rate_limits() -> None:
+    """Reset limiter counters cleanly (used between automated test cases)."""
+    try:
+        storage = getattr(limiter, "_storage", None)
+        if storage is not None and hasattr(storage, "reset"):
+            storage.reset()
+    except Exception as exc:
+        logger.debug("Rate limit storage reset skipped: %s", exc)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -42,64 +112,36 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    """In-memory bounded per-IP sliding-window rate limiter across route groups."""
+def _find_route_endpoint(routes, scope):
+    """Resolve endpoint callable recursively across FastAPI 0.165 _IncludedRouter trees."""
+    for route in routes:
+        if hasattr(route, "effective_candidates"):
+            found = _find_route_endpoint(route.effective_candidates(), scope)
+            if found is not None:
+                return found
+            continue
+        match, _ = route.matches(scope)
+        if match == Match.FULL and hasattr(route, "endpoint"):
+            return route.endpoint
+    return None
 
-    MAX_TRACKED_KEYS = 10_000
-    _lock = threading.Lock()
-    _buckets: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
 
-    # (limit, window_seconds)
+class DIARateLimitMiddleware(SlowAPIMiddleware):
+    """SlowAPI middleware with safe exemptions for OPTIONS preflight, /health, and test toggle."""
+
     GROUP_LIMITS: Dict[str, Tuple[int, int]] = {
         "auth": (20, 60),
-        "ai": (25, 60),
-        "ingest": (40, 60),
-        "execute": (30, 60),
+        "ai": (15, 60),
+        "ingest": (20, 60),
+        "execute": (20, 60),
+        "testing": (10, 60),
         "feedback": (5, 300),
         "default": (240, 60),
     }
 
     @classmethod
     def reset(cls) -> None:
-        """Clear all rate-limit counters (used cleanly by automated test suites)."""
-        with cls._lock:
-            cls._buckets.clear()
-
-    @staticmethod
-    def _client_ip(request: Request) -> str:
-        # Prefer Cloudflare edge IP or proxy-appended rightmost IP (never leftmost spoofable XFF)
-        cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
-        if cf_ip:
-            return cf_ip
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip
-        xff = request.headers.get("x-forwarded-for", "")
-        if xff:
-            parts = [p.strip() for p in xff.split(",") if p.strip()]
-            if parts:
-                return parts[-1]
-        if request.client and request.client.host:
-            return request.client.host
-        return "127.0.0.1"
-
-    @staticmethod
-    def _classify_route(path: str) -> str:
-        p = path.lower()
-        if p.startswith("/api/v1/auth/login") or p.startswith("/api/v1/auth/register") or p.startswith("/api/v1/auth/demo-session"):
-            return "auth"
-        if any(
-            seg in p
-            for seg in ("/analyze", "/visualize", "/audio-explainer", "/review-code")
-        ):
-            return "ai"
-        if p.startswith("/api/v1/ingest"):
-            return "ingest"
-        if p.startswith("/api/v1/execute"):
-            return "execute"
-        if p.startswith("/api/v1/feedback"):
-            return "feedback"
-        return "default"
+        reset_rate_limits()
 
     async def dispatch(self, request: Request, call_next) -> Response:
         if (
@@ -109,30 +151,22 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         ):
             return await call_next(request)
 
-        group = self._classify_route(request.url.path)
-        limit, window = self.GROUP_LIMITS[group]
-        key = (self._client_ip(request), group)
-        now = time.monotonic()
+        handler = _find_route_endpoint(request.app.routes, request.scope)
+        if handler is not None:
+            route_name = f"{handler.__module__}.{handler.__name__}"
+            if route_name in limiter._exempt_routes:
+                return await call_next(request)
 
-        with self._lock:
-            if key in self._buckets:
-                self._buckets.move_to_end(key)
-            else:
-                if len(self._buckets) >= self.MAX_TRACKED_KEYS:
-                    self._buckets.popitem(last=False)
-                self._buckets[key] = deque()
-
-            dq = self._buckets[key]
-            cutoff = now - window
-            while dq and dq[0] < cutoff:
-                dq.popleft()
-            if len(dq) >= limit:
-                retry_after = max(1, int(dq[0] + window - now) + 1)
-                return JSONResponse(
-                    status_code=429,
-                    content={"detail": "Too many requests. Please slow down."},
-                    headers={"Retry-After": str(retry_after)},
-                )
-            dq.append(now)
+        try:
+            # Enforce both route-level @limiter.limit decorators and default limits
+            # BEFORE FastAPI dependency injection (get_db/get_current_user) so failing
+            # dependencies (e.g. 503/401) cannot bypass rate limiting or cause double-checks.
+            limiter._check_request_limit(request, handler, in_middleware=False)
+            request.state._rate_limiting_complete = True
+        except RateLimitExceeded as exc:
+            return rate_limit_exceeded_handler(request, exc)
 
         return await call_next(request)
+
+
+RateLimitMiddleware = DIARateLimitMiddleware

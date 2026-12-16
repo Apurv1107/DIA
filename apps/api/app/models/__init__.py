@@ -9,6 +9,7 @@ from app.models.execution_result import ExecutionResult
 from app.models.learning_record import LearningRecord
 from app.models.agent_run import AgentRun
 from app.models.platform_connection import PlatformConnection
+from app.models.revoked_token import RevokedToken
 
 __all__ = [
     "Profile",
@@ -22,4 +23,5 @@ __all__ = [
     "LearningRecord",
     "AgentRun",
     "PlatformConnection",
+    "RevokedToken",
 ]

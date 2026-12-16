@@ -10,7 +10,11 @@ import re
 from typing import Optional, Dict, Any
 import httpx
 
+from app.ingestion.platform_detector import detect_platform
+
 logger = logging.getLogger(__name__)
+
+_SAFE_HANDLE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 LEETCODE_GRAPHQL_URL = "https://leetcode.com/graphql"
 
@@ -33,6 +37,8 @@ async def fetch_problem(url: str) -> Optional[Dict[str, Any]]:
     Returns:
         Dict with title, description, difficulty, constraints, examples, tags, platform, problem_url.
     """
+    if detect_platform(url).platform != "leetcode":
+        return None
     slug = _extract_problem_slug(url)
     if not slug:
         logger.warning(f"Could not extract slug from LeetCode URL: {url}")
@@ -54,7 +60,7 @@ async def fetch_problem(url: str) -> Optional[Dict[str, Any]]:
     """
 
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
             resp = await client.post(
                 LEETCODE_GRAPHQL_URL,
                 json={"query": query, "variables": {"titleSlug": slug}},
@@ -155,7 +161,7 @@ def _extract_constraints(html_text: str) -> list:
 
 def is_leetcode_url(url: str) -> bool:
     """Check if the URL is a LeetCode problem URL."""
-    return "leetcode.com" in url.lower() or "leetcode.cn" in url.lower()
+    return detect_platform(url).platform == "leetcode"
 
 
 async def search_catalog(
@@ -192,7 +198,7 @@ async def search_catalog(
         filters["difficulty"] = difficulty.strip().upper()
 
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             resp = await client.post(
                 LEETCODE_GRAPHQL_URL,
                 json={
@@ -247,7 +253,7 @@ async def search_catalog(
 async def fetch_user_profile(handle: str) -> Optional[Dict[str, Any]]:
     """Fetch LeetCode public profile metadata & bio via GraphQL."""
     clean = handle.strip()
-    if not clean:
+    if not _SAFE_HANDLE_RE.fullmatch(clean):
         return None
     query = """
     query getUserProfile($username: String!) {
@@ -273,7 +279,7 @@ async def fetch_user_profile(handle: str) -> Optional[Dict[str, Any]]:
     }
     """
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
             resp = await client.post(
                 LEETCODE_GRAPHQL_URL,
                 json={"query": query, "variables": {"username": clean}},
@@ -327,7 +333,7 @@ async def check_user_solved_problem(
     }
     """
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
             resp = await client.post(
                 LEETCODE_GRAPHQL_URL,
                 json={"query": query, "variables": {"username": handle.strip()}},

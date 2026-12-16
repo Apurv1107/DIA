@@ -16,7 +16,7 @@ class SolutionBase(BaseModel):
 
 
 class SolutionCreate(SolutionBase):
-    problem_id: Optional[UUID] = None
+    pass
 
 
 class SolutionResponse(SolutionBase):

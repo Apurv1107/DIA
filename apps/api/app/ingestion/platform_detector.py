@@ -46,11 +46,11 @@ def _safe_platform_for_url(url: str) -> tuple[Optional[str], Optional[str]]:
     except ValueError:
         return None, None
 
-    if parsed.scheme.lower() not in ("https", "http"):
+    if parsed.scheme.lower() != "https":
         return None, None
     if parsed.username or parsed.password:
         return None, None
-    if parsed.port not in (None, 80, 443):
+    if parsed.port not in (None, 443):
         return None, None
 
     host = (parsed.hostname or "").strip().lower().rstrip(".")

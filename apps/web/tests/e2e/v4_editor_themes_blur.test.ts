@@ -74,9 +74,13 @@ test.describe("V4.0 — 3-Theme Pink & Black Rosé'n Pine, User-Kernel Code Edit
     test.setTimeout(120000);
 
     await page.goto('/login');
-    await page.fill('input[type="email"]', 'demo@example.com');
-    await page.fill('input[type="password"]', 'password123');
-    await page.click('button[type="submit"]');
+    if (process.env.E2E_TEST_EMAIL && process.env.E2E_TEST_PASSWORD) {
+      await page.fill('input[type="email"]', process.env.E2E_TEST_EMAIL);
+      await page.fill('input[type="password"]', process.env.E2E_TEST_PASSWORD);
+      await page.click('button[type="submit"]');
+    } else {
+      await page.getByRole('button', { name: /Demo|Explore/i }).first().click();
+    }
     await page.waitForURL('**/dashboard', { timeout: 15000 });
 
     // Create problem & trigger analysis
@@ -129,9 +133,13 @@ test.describe("V4.0 — 3-Theme Pink & Black Rosé'n Pine, User-Kernel Code Edit
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto('/login');
-    await page.fill('input[type="email"]', 'demo@example.com');
-    await page.fill('input[type="password"]', 'password123');
-    await page.click('button[type="submit"]');
+    if (process.env.E2E_TEST_EMAIL && process.env.E2E_TEST_PASSWORD) {
+      await page.fill('input[type="email"]', process.env.E2E_TEST_EMAIL);
+      await page.fill('input[type="password"]', process.env.E2E_TEST_PASSWORD);
+      await page.click('button[type="submit"]');
+    } else {
+      await page.getByRole('button', { name: /Demo|Explore/i }).first().click();
+    }
     await page.waitForURL('**/dashboard', { timeout: 15000 });
 
     // Activate Rosé'n Pine theme and verify harmony across all harmonized routes

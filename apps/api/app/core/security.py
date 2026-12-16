@@ -1,7 +1,6 @@
-"""Authentication security — custom JWT verification (replaces Supabase Auth).
+"""Authentication security — custom HS256 JWT verification.
 
-Verifies JWT tokens issued by our own /auth endpoints.
-No Supabase Auth dependency — no rate limits.
+Verifies JWT tokens issued by DIA's own /auth endpoints.
 """
 
 import logging

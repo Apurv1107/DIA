@@ -14,7 +14,11 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
+from app.ingestion.platform_detector import detect_platform
+
 logger = logging.getLogger(__name__)
+
+_SAFE_HANDLE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 CF_API_BASE = "https://codeforces.com/api"
 
@@ -59,7 +63,7 @@ async def _ensure_problemset_loaded() -> List[Dict[str, Any]]:
         return _CF_CACHE["problems_list"]
 
     try:
-        async with httpx.AsyncClient(timeout=25, headers={"User-Agent": "DIA/1.0"}) as client:
+        async with httpx.AsyncClient(timeout=25, follow_redirects=False, headers={"User-Agent": "DIA/1.0"}) as client:
             resp = await client.get(f"{CF_API_BASE}/problemset.problems")
         if resp.status_code != 200:
             logger.warning("Codeforces problemset.problems returned %s", resp.status_code)
@@ -87,6 +91,8 @@ async def _ensure_problemset_loaded() -> List[Dict[str, Any]]:
 
 async def fetch_problem(url: str) -> Optional[Dict[str, Any]]:
     """Fetch problem metadata from the official Codeforces API."""
+    if url.strip().lower().startswith(("http://", "https://")) and detect_platform(url).platform != "codeforces":
+        return None
     parsed = parse_codeforces_identifier(url)
     if not parsed:
         return None
@@ -175,10 +181,10 @@ async def search_catalog(
 async def fetch_user_profile(handle: str) -> Optional[Dict[str, Any]]:
     """Fetch Codeforces user profile via official user.info API."""
     clean = handle.strip()
-    if not clean:
+    if not _SAFE_HANDLE_RE.fullmatch(clean):
         return None
     try:
-        async with httpx.AsyncClient(timeout=15, headers={"User-Agent": "DIA/1.0"}) as client:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False, headers={"User-Agent": "DIA/1.0"}) as client:
             resp = await client.get(f"{CF_API_BASE}/user.info", params={"handles": clean})
         if resp.status_code != 200:
             return None
@@ -213,7 +219,7 @@ async def check_user_solved_problem(
             parsed = (int(m_title.group(1)), m_title.group(2).upper())
 
     try:
-        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "DIA/1.0"}) as client:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False, headers={"User-Agent": "DIA/1.0"}) as client:
             resp = await client.get(
                 f"{CF_API_BASE}/user.status",
                 params={"handle": handle.strip(), "from": 1, "count": 250},
@@ -258,4 +264,4 @@ async def check_user_solved_problem(
 
 
 def is_codeforces_url(url: str) -> bool:
-    return "codeforces.com" in url.lower()
+    return detect_platform(url).platform == "codeforces"

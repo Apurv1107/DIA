@@ -43,33 +43,28 @@
 ## PHASE 1: Database and Backend
 
 ### Completed Tasks
-- [x] Initial PostgreSQL schema migration written (`supabase/migrations/001_initial_schema.sql`) with 10 tables, indexes, triggers, and seed patterns
-- [x] FastAPI application scaffolded (`apps/api/app/main.py`) with CORS and versioned `/api/v1` router
+- [x] Canonical PostgreSQL schema consolidated in `apps/api/schema.sql` for Neon Serverless PostgreSQL (10+ tables, indexes, triggers, seed patterns, `bug_reports`, `revoked_tokens`) and legacy `supabase/` directory retired
+- [x] FastAPI application scaffolded (`apps/api/app/main.py`) with CORS, security headers, `slowapi` rate limiting, and versioned `/api/v1` router
 - [x] SQLAlchemy models and Pydantic schemas implemented for all core entities
-- [x] Problem CRUD, Analysis CRUD, Solution CRUD, Learning Record upsert, and Analytics endpoints implemented (`apps/api/app/api/routes.py`)
+- [x] Problem CRUD, Analysis CRUD, Solution CRUD, Learning Record upsert, Revisions (`GET /api/v1/revisions`), and Analytics endpoints implemented (`apps/api/app/api/routes.py`)
+- [x] Fixed double `/api/v1` prefix, `settings.JWT_SECRET_KEY` fail-fast validation, and Neon connectivity verification
 
 ### Incomplete Tasks
-- [ ] Fix double `/api/v1` prefix on `auth_routes.py` included in `routes.py`
-- [ ] Fix `apps/api/app/core/auth.py` to read `settings.JWT_SECRET_KEY` instead of `os.environ`
-- [ ] Implement `GET /api/v1/revisions` endpoint (HLD V2.0 §7.4)
-- [ ] Replace permissive `USING (true)` RLS policies in Supabase with secure access controls protecting `profiles.password_hash` and user data
-- [ ] Verify live Supabase PostgreSQL connectivity and schema state from the new machine
+- (None — Phase 1 complete on Neon Serverless PostgreSQL)
 
 ### Blockers
-- Auth endpoints are unreachable at `/api/v1/auth/*` due to double prefix.
-- `passlib` missing from `requirements.txt`.
-- RLS policies currently provide zero isolation via PostgREST.
+- None.
 
 ### Dependencies
-- Phase 0 environment setup + Supabase PostgreSQL connection string (`SUPABASE_DB_URL`).
+- Neon PostgreSQL connection string (`DATABASE_URL`).
 
 ### Next Executable Action
-- Fix `auth_routes.py` prefix (remove `/api/v1` from `auth_routes.py` or include `auth_router` directly in `main.py`), update `auth.py` to use `settings.JWT_SECRET_KEY`, and verify `/api/v1/auth/register` and `/api/v1/auth/login`.
+- Maintain schema additions idempotently in `apps/api/schema.sql`.
 
 ### Acceptance Criteria
 - User can register, log in, and fetch `/api/v1/me` and `/api/v1/auth/me` with a valid JWT.
 - All Problem, Solution, Learning Record, Revision, and Analytics endpoints persist and isolate data by `user_id`.
-- `profiles.password_hash` and user tables are not readable via Supabase `anon` key.
+- Zero legacy Supabase client/PostgREST surface remains in the codebase.
 
 ---
 

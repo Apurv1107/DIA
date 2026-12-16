@@ -168,11 +168,17 @@ export default function ProblemDetailPage() {
   }
 
   async function handleSubmitOnOriginPlatform() {
-    if (problem?.problem_url) {
-      window.open(problem.problem_url, '_blank', 'noopener,noreferrer')
+    const rawUrl = problem?.problem_url?.trim()
+    if (rawUrl && /^https:\/\//i.test(rawUrl)) {
+      window.open(rawUrl, '_blank', 'noopener,noreferrer')
       setVerifyMessage({
         type: 'ok',
         text: 'Platform opened! Submit your solution there, then click "Verify Official AC".',
+      })
+    } else if (rawUrl) {
+      setVerifyMessage({
+        type: 'err',
+        text: 'Blocked opening non-HTTPS problem URL for security.',
       })
     }
   }

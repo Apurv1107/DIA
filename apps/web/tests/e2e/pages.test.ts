@@ -34,10 +34,16 @@ test.describe('Page Navigation', () => {
   });
 
   test('should navigate between pages via navbar', async ({ page }) => {
+    const email = process.env.E2E_TEST_EMAIL;
+    const password = process.env.E2E_TEST_PASSWORD;
     await page.goto('/login');
-    await page.fill('input[type="email"]', 'demo@example.com');
-    await page.fill('input[type="password"]', 'password123');
-    await page.click('button[type="submit"]');
+    if (email && password) {
+      await page.fill('input[type="email"]', email);
+      await page.fill('input[type="password"]', password);
+      await page.click('button[type="submit"]');
+    } else {
+      await page.getByRole('button', { name: /Demo|Explore/i }).first().click();
+    }
     await page.waitForURL('**/dashboard', { timeout: 10000 });
     await page.getByRole('link', { name: 'Problems', exact: true }).click();
     await expect(page.locator('h1')).toContainText('Problem Explorer');

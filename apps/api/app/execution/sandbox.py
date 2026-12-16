@@ -32,6 +32,20 @@ CPP_IMAGE = "gcc:13"
 DEFAULT_TIMEOUT = 30  # seconds
 DEFAULT_MEMORY = "128m"  # 128 MB
 DEFAULT_CPUS = "0.5"  # half CPU
+DEFAULT_PIDS_LIMIT = "50"
+DEFAULT_FSIZE_LIMIT = "10485760:10485760"  # 10 MB max written file size
+MAX_OUTPUT_BYTES = 65_536
+
+
+def _truncate_output(raw: Optional[str]) -> str:
+    """Cap captured stdout/stderr at MAX_OUTPUT_BYTES UTF-8 bytes to prevent host OOM."""
+    if not raw:
+        return ""
+    encoded = raw.encode("utf-8", errors="replace")
+    if len(encoded) <= MAX_OUTPUT_BYTES:
+        return raw
+    clipped = encoded[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore")
+    return f"{clipped}\n[output truncated]"
 
 
 class ExecutionResult:
@@ -124,8 +138,10 @@ def execute_python(
             "--rm",
             "--name", container_name,
             "--memory", memory,
+            "--memory-swap", memory,
             "--cpus", cpus,
-            "--pids-limit", "50",
+            "--pids-limit", DEFAULT_PIDS_LIMIT,
+            "--ulimit", f"fsize={DEFAULT_FSIZE_LIMIT}",
             "--read-only",
             "--tmpfs", f"{workdir}:noexec,nosuid,size=10m",
             "--tmpfs", "/tmp:noexec,nosuid,size=10m",
@@ -167,29 +183,32 @@ def execute_python(
 
         return ExecutionResult(
             status="success" if proc.returncode == 0 else "runtime_error",
-            stdout=proc.stdout,
-            stderr=proc.stderr,
+            stdout=_truncate_output(proc.stdout),
+            stderr=_truncate_output(proc.stderr),
             execution_time_ms=elapsed_ms,
             exit_code=proc.returncode,
         )
 
     except SandboxError:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception("Python sandbox execution failed")
         return ExecutionResult(
             status="sandbox_error",
-            error=str(e),
+            error="Sandbox execution failed. Please retry.",
         )
     finally:
         # Cleanup host temp dir
         shutil.rmtree(host_tmpdir, ignore_errors=True)
-        # Ensure container is removed
-        subprocess.run(
-            ["docker", "rm", "-f", container_name],
-            capture_output=True,
-            timeout=5,
-        )
+        # Ensure container is removed cleanly
+        try:
+            subprocess.run(
+                ["docker", "rm", "-f", container_name],
+                capture_output=True,
+                timeout=5,
+            )
+        except Exception:
+            pass
 
 
 def execute_cpp(
@@ -230,8 +249,10 @@ def execute_cpp(
             "--rm",
             "--name", f"{container_name}-compile",
             "--memory", memory,
+            "--memory-swap", memory,
             "--cpus", cpus,
-            "--pids-limit", "50",
+            "--pids-limit", DEFAULT_PIDS_LIMIT,
+            "--ulimit", f"fsize={DEFAULT_FSIZE_LIMIT}",
             "--read-only",
             "--tmpfs", "/tmp:nosuid,size=64m",
             "--network", "none",
@@ -267,7 +288,7 @@ def execute_cpp(
         if compile_proc.returncode != 0:
             return ExecutionResult(
                 status="compilation_error",
-                stderr=compile_proc.stderr,
+                stderr=_truncate_output(compile_proc.stderr),
                 exit_code=compile_proc.returncode,
             )
 
@@ -279,8 +300,10 @@ def execute_cpp(
             "--rm",
             "--name", container_name,
             "--memory", memory,
+            "--memory-swap", memory,
             "--cpus", cpus,
-            "--pids-limit", "50",
+            "--pids-limit", DEFAULT_PIDS_LIMIT,
+            "--ulimit", f"fsize={DEFAULT_FSIZE_LIMIT}",
             "--read-only",
             "--tmpfs", "/tmp:noexec,nosuid,size=10m",
             "--network", "none",
@@ -318,25 +341,28 @@ def execute_cpp(
 
         return ExecutionResult(
             status="success" if proc.returncode == 0 else "runtime_error",
-            stdout=proc.stdout,
-            stderr=proc.stderr,
+            stdout=_truncate_output(proc.stdout),
+            stderr=_truncate_output(proc.stderr),
             execution_time_ms=elapsed_ms,
             exit_code=proc.returncode,
         )
 
-    except Exception as e:
+    except Exception:
         logger.exception("C++ sandbox execution failed")
         return ExecutionResult(
             status="sandbox_error",
-            error=str(e),
+            error="Sandbox execution failed. Please retry.",
         )
     finally:
         shutil.rmtree(host_tmpdir, ignore_errors=True)
-        subprocess.run(
-            ["docker", "rm", "-f", container_name, f"{container_name}-compile"],
-            capture_output=True,
-            timeout=5,
-        )
+        try:
+            subprocess.run(
+                ["docker", "rm", "-f", container_name, f"{container_name}-compile"],
+                capture_output=True,
+                timeout=5,
+            )
+        except Exception:
+            pass
 
 
 def execute_code(
