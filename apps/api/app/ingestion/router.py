@@ -3,10 +3,11 @@
 import asyncio
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, HttpUrl
 
 from app.api.deps import DbSession, CurrentUser
+from app.core.rate_limit import limiter
 from app.ingestion.platform_detector import detect_platform, is_supported_platform
 from app.ingestion.leetcode import (
     fetch_problem as fetch_leetcode,
@@ -55,8 +56,10 @@ class ProblemURLResponse(BaseModel):
 
 
 @router.post("/url", response_model=ProblemURLResponse)
+@limiter.limit("20/minute")
 async def ingest_problem_url(
-    request: ProblemURLRequest,
+    request: Request,
+    payload: ProblemURLRequest,
     current_user: CurrentUser,
     db: DbSession,
 ):
@@ -68,7 +71,7 @@ async def ingest_problem_url(
     - Codeforces (codeforces.com)
     - GeeksforGeeks (geeksforgeeks.org, practice.geeksforgeeks.org)
     """
-    url = str(request.problem_url)
+    url = str(payload.problem_url)
 
     if not is_supported_platform(url):
         raise HTTPException(
@@ -133,7 +136,9 @@ async def ingest_problem_url(
 
 
 @router.get("/catalog", response_model=List[Dict[str, Any]])
+@limiter.limit("20/minute")
 async def browse_problem_catalog(
+    request: Request,
     current_user: CurrentUser,
     platform: str = Query("all", description="all | leetcode | codeforces | codechef | gfg"),
     search: str = Query("", description="Keyword or tag filter"),

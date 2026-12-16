@@ -11,7 +11,11 @@ import re
 from typing import Any, Dict, List, Optional
 import httpx
 
+from app.ingestion.platform_detector import detect_platform
+
 logger = logging.getLogger(__name__)
+
+_SAFE_HANDLE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 GFG_PRACTICE_API = "https://practiceapi.geeksforgeeks.org/api/vr/problems"
 
@@ -61,12 +65,14 @@ def _extract_constraints(clean_text: str) -> List[str]:
 
 async def fetch_problem(url: str) -> Optional[Dict[str, Any]]:
     """Fetch full problem details from GFG Practice JSON API."""
+    if detect_platform(url).platform != "gfg":
+        return None
     slug = extract_gfg_slug(url)
     if not slug:
         return None
 
     try:
-        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"}) as client:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"}) as client:
             resp = await client.get(f"{GFG_PRACTICE_API}/{slug}/")
         if resp.status_code != 200:
             logger.warning("GFG API returned %s for %s", resp.status_code, slug)
@@ -120,7 +126,7 @@ async def search_catalog(
         "sortBy": "submissions",
     }
     try:
-        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"}) as client:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"}) as client:
             resp = await client.get(f"{GFG_PRACTICE_API}/", params=params)
         if resp.status_code != 200:
             return []
@@ -171,12 +177,12 @@ async def search_catalog(
 async def fetch_user_profile(handle: str) -> Optional[Dict[str, Any]]:
     """Check public GeeksforGeeks user profile existence and extract public bio text."""
     clean = handle.strip()
-    if not clean:
+    if not _SAFE_HANDLE_RE.fullmatch(clean):
         return None
     try:
         async with httpx.AsyncClient(
             timeout=15,
-            follow_redirects=True,
+            follow_redirects=False,
             headers={"User-Agent": "Mozilla/5.0 (compatible; DIA/1.0)"},
         ) as client:
             resp = await client.get(f"https://www.geeksforgeeks.org/user/{clean}/")
@@ -202,4 +208,4 @@ async def fetch_user_profile(handle: str) -> Optional[Dict[str, Any]]:
 
 
 def is_gfg_url(url: str) -> bool:
-    return "geeksforgeeks.org" in url.lower()
+    return detect_platform(url).platform == "gfg"

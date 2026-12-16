@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from typing import Any, Dict, Optional
 
 import httpx
@@ -11,6 +12,11 @@ from app.providers.base import LLMProvider, LLMResponse, LLMError
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_KEY_SCRUB_RE = re.compile(r"([?&]key=)[^&\s]+", re.IGNORECASE)
+
+
+def _scrub_secret_params(text: str) -> str:
+    return _KEY_SCRUB_RE.sub(r"\1[REDACTED]", text or "")
 
 
 class GeminiProvider(LLMProvider):
@@ -66,8 +72,9 @@ class GeminiProvider(LLMProvider):
                 retryable=True,
             ) from e
         except httpx.RequestError as e:
+            logger.warning("Gemini request failed: %s", _scrub_secret_params(str(e)))
             raise LLMError(
-                f"Gemini request failed: {str(e)}",
+                "Gemini request failed due to network error",
                 provider="gemini",
                 retryable=True,
             ) from e
@@ -80,6 +87,11 @@ class GeminiProvider(LLMProvider):
                 retryable=True,
             )
         if resp.status_code >= 500:
+            logger.warning(
+                "Gemini server error (%s): %s",
+                resp.status_code,
+                _scrub_secret_params(resp.text[:250]),
+            )
             raise LLMError(
                 f"Gemini server error: {resp.status_code}",
                 provider="gemini",
@@ -87,8 +99,13 @@ class GeminiProvider(LLMProvider):
                 retryable=True,
             )
         if resp.status_code >= 400:
+            logger.warning(
+                "Gemini client error (%s): %s",
+                resp.status_code,
+                _scrub_secret_params(resp.text[:250]),
+            )
             raise LLMError(
-                f"Gemini client error: {resp.status_code} {resp.text[:200]}",
+                f"Gemini API error (status {resp.status_code})",
                 provider="gemini",
                 status_code=resp.status_code,
                 retryable=False,
@@ -99,8 +116,12 @@ class GeminiProvider(LLMProvider):
         try:
             content = data["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError) as e:
+            logger.warning(
+                "Unexpected Gemini response shape (keys=%s)",
+                list(data.keys()) if isinstance(data, dict) else type(data).__name__,
+            )
             raise LLMError(
-                f"Unexpected Gemini response format: {data}",
+                "Gemini API returned an unexpected response format",
                 provider="gemini",
                 retryable=False,
             ) from e

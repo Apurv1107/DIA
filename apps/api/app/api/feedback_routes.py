@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.database.session import engine
 
 logger = logging.getLogger(__name__)
@@ -286,7 +287,9 @@ async def _send_bug_report_email(report: Dict[str, Any]) -> Tuple[bool, str]:
 
 
 @router.post("/bug-report", status_code=status.HTTP_201_CREATED)
+@limiter.limit("5/5minutes")
 async def submit_bug_report(
+    request: Request,
     title: str = Form(..., min_length=3, max_length=160),
     steps_to_reproduce: str = Form(..., min_length=10, max_length=4000),
     category: str = Form("general", max_length=60),
