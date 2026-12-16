@@ -5,7 +5,7 @@ WORKDIR /app
 RUN groupadd -r app && useradd -r -g app -d /app -s /sbin/nologin app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --default-timeout=120 --retries 5 -r requirements.txt
 
 COPY --chown=app:app schema.sql ./schema.sql
 COPY --chown=app:app app ./app
