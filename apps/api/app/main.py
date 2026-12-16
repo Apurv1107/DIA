@@ -64,6 +64,32 @@ def _ensure_revoked_tokens_table() -> None:
         logger.warning("Non-fatal revoked_tokens table check skipped: %s", exc)
 
 
+def _ensure_canonical_analyses_table() -> None:
+    """Idempotently create canonical_analyses shared cache table on Neon/Postgres."""
+    if engine is None:
+        return
+    ddl = """
+    CREATE TABLE IF NOT EXISTS canonical_analyses (
+        canonical_key VARCHAR(160) PRIMARY KEY,
+        platform VARCHAR(64),
+        problem_identifier VARCHAR(160),
+        prompt_version VARCHAR(32) NOT NULL DEFAULT 'v2',
+        analysis_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        provider VARCHAR(100),
+        model VARCHAR(150),
+        hit_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_canonical_analyses_platform ON canonical_analyses(platform);
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(ddl))
+    except Exception as exc:
+        logger.warning("Non-fatal canonical_analyses table check skipped: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     """Initialize AI providers, security checks, schema migrations, and orchestration service."""
@@ -71,6 +97,7 @@ async def lifespan(app_instance: FastAPI):
 
     _ensure_profile_privacy_columns()
     _ensure_revoked_tokens_table()
+    _ensure_canonical_analyses_table()
     ensure_bug_reports_table(engine)
     provider_manager = ProviderManager()
     orchestration = OrchestrationService(provider_manager)
@@ -98,7 +125,15 @@ app.add_middleware(
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Request-ID",
+        "X-User-LLM-Provider",
+        "X-User-LLM-Key",
+        "X-User-LLM-Model",
+    ],
     expose_headers=["X-Request-ID", "Retry-After"],
 )
 

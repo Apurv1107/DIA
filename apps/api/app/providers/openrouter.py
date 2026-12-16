@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from app.providers.base import LLMProvider, LLMResponse, LLMError
+from app.providers.base import LLMProvider, LLMResponse, LLMError, parse_retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +61,9 @@ class OpenRouterProvider(LLMProvider):
                 retryable=True,
             ) from e
         except httpx.RequestError as e:
+            logger.warning("OpenRouter network error: %s", e)
             raise LLMError(
-                f"OpenRouter request failed: {str(e)}",
+                "OpenRouter request failed due to network error",
                 provider="openrouter",
                 retryable=True,
             ) from e
@@ -73,8 +74,10 @@ class OpenRouterProvider(LLMProvider):
                 provider="openrouter",
                 status_code=429,
                 retryable=True,
+                retry_after_seconds=parse_retry_after(resp.headers),
             )
         if resp.status_code >= 500:
+            logger.warning("OpenRouter server error (%s)", resp.status_code)
             raise LLMError(
                 f"OpenRouter server error: {resp.status_code}",
                 provider="openrouter",
@@ -82,8 +85,9 @@ class OpenRouterProvider(LLMProvider):
                 retryable=True,
             )
         if resp.status_code >= 400:
+            logger.warning("OpenRouter client error (%s): %s", resp.status_code, resp.text[:200])
             raise LLMError(
-                f"OpenRouter client error: {resp.status_code} {resp.text[:200]}",
+                f"OpenRouter API error (status {resp.status_code})",
                 provider="openrouter",
                 status_code=resp.status_code,
                 retryable=False,
@@ -95,7 +99,7 @@ class OpenRouterProvider(LLMProvider):
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as e:
             raise LLMError(
-                f"Unexpected OpenRouter response format: {data}",
+                "Unexpected OpenRouter response format",
                 provider="openrouter",
                 retryable=False,
             ) from e

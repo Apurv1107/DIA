@@ -28,11 +28,35 @@ class LLMResponse(BaseModel):
 
 class LLMError(Exception):
     """Normalized LLM provider error."""
-    def __init__(self, message: str, provider: str, status_code: Optional[int] = None, retryable: bool = False):
+    def __init__(
+        self,
+        message: str,
+        provider: str,
+        status_code: Optional[int] = None,
+        retryable: bool = False,
+        retry_after_seconds: Optional[float] = None,
+    ):
         super().__init__(message)
         self.provider = provider
         self.status_code = status_code
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+
+
+def parse_retry_after(headers: Any) -> Optional[float]:
+    """Extract numeric Retry-After delay (seconds) from HTTP response headers."""
+    if not headers:
+        return None
+    raw = headers.get("retry-after") or headers.get("Retry-After")
+    if not raw:
+        return None
+    try:
+        val = float(str(raw).strip())
+        if val > 0:
+            return min(val, 600.0)
+    except (TypeError, ValueError):
+        return None
+    return None
 
 
 class LLMProvider(ABC):

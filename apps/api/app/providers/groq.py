@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from app.providers.base import LLMProvider, LLMResponse, LLMError
+from app.providers.base import LLMProvider, LLMResponse, LLMError, parse_retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +61,9 @@ class GroqProvider(LLMProvider):
                 retryable=True,
             ) from e
         except httpx.RequestError as e:
+            logger.warning("Groq network error: %s", e)
             raise LLMError(
-                f"Groq request failed: {str(e)}",
+                "Groq request failed due to network error",
                 provider="groq",
                 retryable=True,
             ) from e
@@ -73,8 +74,10 @@ class GroqProvider(LLMProvider):
                 provider="groq",
                 status_code=429,
                 retryable=True,
+                retry_after_seconds=parse_retry_after(resp.headers),
             )
         if resp.status_code >= 500:
+            logger.warning("Groq server error (%s)", resp.status_code)
             raise LLMError(
                 f"Groq server error: {resp.status_code}",
                 provider="groq",
@@ -82,8 +85,9 @@ class GroqProvider(LLMProvider):
                 retryable=True,
             )
         if resp.status_code >= 400:
+            logger.warning("Groq client error (%s): %s", resp.status_code, resp.text[:200])
             raise LLMError(
-                f"Groq client error: {resp.status_code} {resp.text[:200]}",
+                f"Groq API error (status {resp.status_code})",
                 provider="groq",
                 status_code=resp.status_code,
                 retryable=False,
@@ -95,7 +99,7 @@ class GroqProvider(LLMProvider):
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as e:
             raise LLMError(
-                f"Unexpected Groq response format: {data}",
+                "Unexpected Groq response format",
                 provider="groq",
                 retryable=False,
             ) from e
