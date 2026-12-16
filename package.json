@@ -12,8 +12,7 @@
     "install:all": "npm install && cd apps/api && pip install -r requirements.txt && cd ../web && npm install"
   },
   "license": "MIT",
-  "dependencies": {
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.119.0"
+  "overrides": {
+    "dompurify": "^3.5.1"
   }
 }

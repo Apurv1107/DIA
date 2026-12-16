@@ -647,7 +647,7 @@ export function CodeEditorWorkspace({
             value={code}
             theme={monacoTheme}
             beforeMount={registerCustomMonacoConfig}
-            onChange={(val) => handleCodeChange(val || '')}
+            onChange={(val?: string) => handleCodeChange(val || '')}
             loading={
               <textarea
                 data-testid="code-editor-textarea"
