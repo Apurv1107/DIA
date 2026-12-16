@@ -260,3 +260,37 @@ ALTER TABLE learning_records ADD COLUMN IF NOT EXISTS external_verified BOOLEAN 
 ALTER TABLE learning_records ADD COLUMN IF NOT EXISTS external_submission_id TEXT;
 ALTER TABLE learning_records ADD COLUMN IF NOT EXISTS external_verified_at TIMESTAMPTZ;
 ALTER TABLE learning_records ADD COLUMN IF NOT EXISTS external_metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- ============================================
+-- Privacy, Onboarding, Demo, Feedback & JWT Revocation Extensions
+-- ============================================
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS portfolio_public BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS allow_cloud_compiler BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS onboarding_completed_at TIMESTAMPTZ NULL;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS bug_reports (
+    id TEXT PRIMARY KEY,
+    reporter_email TEXT,
+    reporter_name TEXT,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    page_url TEXT,
+    steps_to_reproduce TEXT NOT NULL,
+    expected_behavior TEXT,
+    actual_behavior TEXT,
+    diagnostics_json TEXT,
+    attachments_meta_json TEXT,
+    email_delivered BOOLEAN NOT NULL DEFAULT FALSE,
+    delivery_channel TEXT NOT NULL DEFAULT 'stored_in_db',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+    jti VARCHAR(64) PRIMARY KEY,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires_at ON revoked_tokens(expires_at);

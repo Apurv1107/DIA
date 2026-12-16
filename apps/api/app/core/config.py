@@ -20,11 +20,8 @@ _WEAK_JWT_SECRETS = {
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
     DATABASE_URL: str = ""
-    SUPABASE_URL: str = ""
-    SUPABASE_SERVICE_ROLE_KEY: str = ""
-    SUPABASE_DB_URL: str = ""
     JWT_SECRET_KEY: str = ""
     REDIS_URL: str = ""
 
@@ -82,7 +79,7 @@ class Settings(BaseSettings):
 
     @property
     def effective_db_url(self) -> str:
-        return self.DATABASE_URL or self.SUPABASE_DB_URL
+        return self.DATABASE_URL
 
 
 @lru_cache

@@ -747,3 +747,24 @@ def test_phase3_password_policy_full_logout_cors_and_problem_url():
 
     valid_p = ProblemCreate(title="Two Sum", description="Find pair", problem_url="https://leetcode.com/problems/two-sum/")
     assert valid_p.problem_url == "https://leetcode.com/problems/two-sum/"
+
+
+def test_no_legacy_supabase_or_permissive_rls_in_repo():
+    from pathlib import Path
+    from app.core.config import Settings
+
+    assert all(not k.startswith("SUPABASE_") for k in Settings.model_fields)
+
+    repo_root = Path(__file__).resolve().parents[3]
+    assert not (repo_root / "supabase").exists()
+    assert not (repo_root / "apps" / "web" / "src" / "lib" / "supabase.ts").exists()
+
+    for search_dir in (repo_root / "apps" / "api" / "app", repo_root / "apps" / "web" / "src"):
+        for p in search_dir.rglob("*"):
+            if p.is_file() and "__pycache__" not in p.parts:
+                assert "supabase" not in p.read_text(encoding="utf-8", errors="ignore").lower(), str(p)
+
+    schema_sql = (repo_root / "apps" / "api" / "schema.sql").read_text(encoding="utf-8")
+    assert "FOR ALL USING (true)" not in schema_sql
+    for required in ("revoked_tokens", "bug_reports", "platform_connections", "portfolio_public"):
+        assert required in schema_sql

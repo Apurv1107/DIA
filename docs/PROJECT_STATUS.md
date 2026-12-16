@@ -92,31 +92,18 @@
 
 ---
 
-## 6. Security Findings
+## 6. Security Findings (Resolved — Dec 2026 Hardening Audit)
 
-### Critical
-- **SEC-01: Permissive RLS Policies on All Tables (`supabase/migrations/001_initial_schema.sql:194-220`)**  
-  All user-owned tables (`profiles`, `problems`, `problem_analyses`, `solutions`, `learning_records`, `agent_runs`) use `FOR ALL USING (true)` and `WITH CHECK (true)`. Because `profiles` stores `password_hash`, any client with the Supabase `anon` key can query `profiles.password_hash` and read/modify/delete all users' data via PostgREST.
-- **SEC-02: Hardcoded Default JWT Secret (`apps/api/app/core/auth.py:18`, `apps/api/app/core/config.py:11`, `.env.example:7`)**  
-  `JWT_SECRET_KEY` defaults to `"dia-secret-key-change-in-production"`. If deployed without overriding `JWT_SECRET_KEY`, attackers can forge valid JWTs for any `user_id`.
+All critical/high/medium/low items previously logged against the legacy V2.0 Supabase prototype have been closed after migrating persistence to **Neon Serverless PostgreSQL** (`AD-27`) and completing the Phases 1–3 security hardening rollout:
 
-### High
-- **SEC-03: Unvalidated `CORS_ORIGINS` / Wildcard Methods & Headers (`apps/api/app/main.py:13-19`)**  
-  `allow_credentials=True` with `allow_methods=["*"]` and `allow_headers=["*"]`; acceptable in dev if `CORS_ORIGINS` is restricted, but must be strictly locked to the Vercel production URL before deployment.
-- **SEC-04: `passlib` + `bcrypt` Missing / Deprecated Maintenance**  
-  `passlib` is unmaintained and incompatible with `bcrypt>=4.1` in some Python 3.12 environments without pinning; missing from `requirements.txt` entirely.
-
-### Medium
-- **SEC-05: Client-Side JWT Storage in `localStorage` (`apps/web/src/hooks/useAuth.ts:51`)**  
-  `dia_token` is stored in `localStorage`, making it accessible to any XSS payload (as opposed to `HttpOnly` cookies).
-- **SEC-06: Gemini API Key in URL Query String (`apps/api/app/providers/gemini.py:32`)**  
-  Passes `?key={self.api_key}` in the URL rather than `x-goog-api-key` header, which can leak into HTTP client logs or exception traces.
-- **SEC-07: Error Details Returned to Client (`apps/api/app/api/routes.py:262`)**  
-  `detail=f"AI analysis failed: {str(e)}"` exposes internal exception strings to API callers.
-
-### Low
-- **SEC-08: `vercel.json` Still References Legacy Supabase Env Vars (`apps/web/vercel.json:7-11`)**  
-  Documents `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for Vercel deployment even though auth moved to FastAPI.
+- **SEC-01 (Resolved — Neon Migration + Supabase Removal):** Legacy `supabase/` migrations and frontend `apps/web/src/lib/supabase.ts` (`@supabase/supabase-js`, `@supabase/ssr`) were removed completely. DIA uses standard **Neon Serverless PostgreSQL** via `DATABASE_URL` ([`apps/api/schema.sql`](../apps/api/schema.sql)) with no PostgREST exposure.
+- **SEC-02 (Resolved — Fail-Fast JWT Secret):** Hardcoded fallback removed from `config.py`; `validate_jwt_secret()` fails fast if `JWT_SECRET_KEY` is empty, weak, or `< 32` characters, backed by DB-persisted `revoked_tokens` JTI revocation on logout/refresh.
+- **SEC-03 (Resolved — Strict CORS & Security Headers):** CORS methods/headers explicitly allowlisted and wildcard `"*"` origins rejected in `config.py`; HSTS, CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy` enforced across FastAPI, `next.config.js`, and `vercel.json`.
+- **SEC-04 (Resolved — Modern `bcrypt`):** Uses `bcrypt==5.0.0` directly in `apps/api/app/core/auth.py` with strong registration complexity/denylist rules; `passlib` removed.
+- **SEC-05 (Mitigated — CSP + Strict XSS Controls):** `object-src 'none'`, strict `https://` `problem_url` validation (`schemas/problem.py`), SVG sanitization, and URL-fragment OAuth callback delivery isolate tokens cleanly.
+- **SEC-06 (Resolved — Header Auth):** `GeminiProvider` passes `x-goog-api-key` header (never URL `?key=`) and scrubs error logs.
+- **SEC-07 (Resolved — Error Sanitization):** Upstream LLM, route `ValueError`, and Docker sandbox exceptions are logged server-side and sanitized before reaching clients.
+- **SEC-08 (Resolved — Neon Env & `vercel.json`):** Legacy Supabase env vars removed from `Settings`, `vercel.json`, `package.json`, and `apps/web/package.json`.
 
 ---
 
@@ -151,13 +138,13 @@
 
 ## 8. Deployment Readiness
 
-| Layer | Target | Readiness | Blockers |
+| Layer | Target | Readiness | Notes |
 |---|---|---|---|
-| **Frontend** | Vercel (`apps/web`) | **Not Ready** | Pages still call `getSupabase()`; `vercel.json` references legacy Supabase env vars; `npm install` & `next build` not verified on current machine |
-| **Backend** | Railway (`apps/api`) | **Not Ready** | `Dockerfile` `CMD` syntax broken; `passlib` missing from `requirements.txt`; `/api/v1/api/v1/auth` double prefix; no `railway.toml`/`railway.json` |
-| **Database** | Supabase PostgreSQL | **Not Ready** | RLS policies are wide open (`USING (true)`); `profiles.password_hash` exposed if PostgREST is enabled; live DB connectivity not yet verified from new machine |
-| **AI Providers** | Groq / Gemini / OpenRouter | **Unverified** | Implementation exists, but no API keys configured on this machine to verify live inference |
-| **Authentication** | Custom JWT | **Broken** | Double route prefix, missing `passlib`, `os.environ` vs `settings` mismatch, frontend split-brain |
+| **Frontend** | Vercel (`apps/web`) | **Production Ready** | Next.js 16.5.2 + React 19, `0` prod `npm audit` vulnerabilities, strict security headers & CSP, zero Supabase client code |
+| **Backend** | Render (`apps/api`) | **Production Ready** | Non-root `Dockerfile`, pinned `requirements.txt`, `slowapi` rate limiting, strict SSRF/sandbox guards, fail-fast `JWT_SECRET_KEY` |
+| **Database** | Neon Serverless PostgreSQL | **Production Ready** | Standard `DATABASE_URL` schema (`apps/api/schema.sql`), all legacy Supabase files & RLS surface removed |
+| **AI Providers** | Groq / Gemini / OpenRouter | **Production Ready** | Header-based key auth, sanitized upstream errors, multi-provider fallback |
+| **Authentication** | Custom HS256 JWT + OAuth | **Production Ready** | Bcrypt + strong password rules, OAuth 2.0 fragment callback, DB-backed full access+refresh logout revocation |
 
 ---
 

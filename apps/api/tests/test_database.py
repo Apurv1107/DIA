@@ -1,4 +1,4 @@
-"""Phase 1: Database integration tests against real Supabase PostgreSQL."""
+"""Phase 1: Database integration tests against real Neon PostgreSQL."""
 import pytest
 from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
@@ -62,12 +62,12 @@ def _auth_headers(user_id: str):
 # ---------------------------------------------------------------------------
 
 def test_database_connection():
-    """Verify we can connect to Supabase PostgreSQL."""
+    """Verify we can connect to Neon PostgreSQL."""
     db = SessionLocal()
     try:
         result = db.execute(text("SELECT 1")).scalar()
         assert result == 1
-        print("PASS: Database connection to Supabase PostgreSQL works")
+        print("PASS: Database connection to Neon PostgreSQL works")
     finally:
         db.close()
 
@@ -86,7 +86,7 @@ def test_tables_exist():
                 text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}
             ).scalar()
             assert count is not None, f"Table {table} missing"
-        print("PASS: All 10 tables exist in Supabase")
+        print("PASS: All 10 tables exist in Neon PostgreSQL")
     finally:
         db.close()
 
