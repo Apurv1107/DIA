@@ -1,7 +1,22 @@
+import logging
+import os
+import secrets
 from functools import lru_cache
-from typing import List
+from typing import List, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_logger = logging.getLogger(__name__)
+
+_WEAK_JWT_SECRETS = {
+    "",
+    "dia-secret-key-change-in-production",
+    "secret",
+    "changeme",
+    "development",
+    "test",
+    "jwt-secret",
+}
 
 
 class Settings(BaseSettings):
@@ -10,7 +25,8 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_DB_URL: str = ""
-    JWT_SECRET_KEY: str = "dia-secret-key-change-in-production"
+    JWT_SECRET_KEY: str = ""
+    REDIS_URL: str = ""
 
     GROQ_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
@@ -53,7 +69,16 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        origins: List[str] = []
+        for raw in self.CORS_ORIGINS.split(","):
+            o = raw.strip().rstrip("/")
+            if not o:
+                continue
+            if o == "*" or "://*." in o:
+                _logger.warning("Ignoring unsafe wildcard CORS origin: %s", o)
+                continue
+            origins.append(o)
+        return origins
 
     @property
     def effective_db_url(self) -> str:
@@ -66,3 +91,33 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
+
+
+def validate_jwt_secret(secret: Optional[str] = None) -> str:
+    """Validate that JWT_SECRET_KEY is configured and sufficiently strong.
+
+    Rejects empty, weak, or <32-character secrets on all non-test startups.
+    Only pytest runs (or explicit DIA_ALLOW_EPHEMERAL_TEST_JWT=1) may auto-generate
+    an ephemeral signing secret when no explicit candidate argument is passed.
+    """
+    candidate = (settings.JWT_SECRET_KEY if secret is None else secret).strip()
+    if (
+        not candidate
+        or len(candidate) < 32
+        or candidate.lower() in _WEAK_JWT_SECRETS
+    ):
+        allow_ephemeral = (
+            secret is None
+            and (
+                bool(os.getenv("PYTEST_CURRENT_TEST"))
+                or os.getenv("DIA_ALLOW_EPHEMERAL_TEST_JWT") == "1"
+            )
+        )
+        if allow_ephemeral:
+            ephemeral = secrets.token_urlsafe(48)
+            settings.JWT_SECRET_KEY = ephemeral
+            return ephemeral
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be set to a strong random secret (>= 32 characters)."
+        )
+    return candidate

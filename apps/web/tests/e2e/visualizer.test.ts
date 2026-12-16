@@ -3,9 +3,13 @@ import { test, expect } from '@playwright/test';
 test.describe('Phase B — Interactive Algorithm Visual Simulator', () => {
   test('should launch interactive Graph simulator and step through states', async ({ page }) => {
     await page.goto('/login');
-    await page.fill('input[type="email"]', 'demo@example.com');
-    await page.fill('input[type="password"]', 'password123');
-    await page.click('button[type="submit"]');
+    if (process.env.E2E_TEST_EMAIL && process.env.E2E_TEST_PASSWORD) {
+      await page.fill('input[type="email"]', process.env.E2E_TEST_EMAIL);
+      await page.fill('input[type="password"]', process.env.E2E_TEST_PASSWORD);
+      await page.click('button[type="submit"]');
+    } else {
+      await page.getByRole('button', { name: /Demo|Explore/i }).first().click();
+    }
     await page.waitForURL('**/dashboard', { timeout: 15000 });
 
     // Create a Graph BFS/Dijkstra problem

@@ -530,3 +530,220 @@ def test_bug_report_rejects_malicious_svg_and_disallowed_extensions():
     )
     assert r_too_many.status_code == 400
     RateLimitMiddleware.reset()
+
+
+def test_jwt_secret_validation_rejects_weak_and_empty():
+    from app.core.config import validate_jwt_secret
+
+    for bad in ("", "   ", "too-short-secret", "dia-secret-key-change-in-production", "password"):
+        with pytest.raises(RuntimeError):
+            validate_jwt_secret(bad)
+
+    strong = "a" * 32
+    assert validate_jwt_secret(strong) == strong
+
+
+def test_ssrf_strict_https_and_ingestion_redirect_handle_guards():
+    import asyncio
+    import inspect
+    from app.ingestion import codechef, gfg, leetcode, codeforces
+
+    # Plaintext HTTP is now rejected even on allowlisted hosts
+    assert is_supported_platform("http://leetcode.com/problems/two-sum/") is False
+    assert is_supported_platform("https://leetcode.com:80/problems/two-sum/") is False
+
+    # URL helpers delegate to detect_platform and block substring bypasses
+    assert gfg.is_gfg_url("https://evil.com/geeksforgeeks.org/problems/two-sum/1") is False
+    assert codechef.is_codechef_url("https://evil.com/codechef.com/problems/FLOW001") is False
+    assert leetcode.is_leetcode_url("https://evil.com/leetcode.com/problems/two-sum/") is False
+    assert codeforces.is_codeforces_url("https://evil.com/codeforces.com/problemset/problem/4/A") is False
+
+    # follow_redirects=False enforced across ingestion clients
+    for mod in (codechef, gfg, leetcode, codeforces):
+        src = inspect.getsource(mod)
+        assert "follow_redirects=False" in src
+        assert "follow_redirects=True" not in src
+
+    # Malicious handles with traversal/query characters are rejected without HTTP calls
+    async def _check_handles():
+        for bad_handle in ("../admin", "user@evil.com", "foo?x=1", "bar#frag", ""):
+            assert await codechef.fetch_user_profile(bad_handle) is None
+            assert await gfg.fetch_user_profile(bad_handle) is None
+            assert await leetcode.fetch_user_profile(bad_handle) is None
+            assert await codeforces.fetch_user_profile(bad_handle) is None
+
+    asyncio.run(_check_handles())
+
+
+def test_idor_schemas_omit_problem_id_field():
+    from app.schemas.analysis import ProblemAnalysisCreate
+    from app.schemas.solution import SolutionCreate
+
+    assert "problem_id" not in ProblemAnalysisCreate.model_fields
+    assert "problem_id" not in SolutionCreate.model_fields
+
+
+@pytest.mark.asyncio
+async def test_gemini_uses_header_and_sanitizes_upstream_errors():
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from app.providers.base import LLMError
+    from app.providers.gemini import GeminiProvider
+
+    prov = GeminiProvider(api_key="AIzaFakeTestSecretKeyValue12345", model="gemini-flash-lite-latest")
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 400
+    mock_resp.text = "INTERNAL_UPSTREAM_SECRET_DETAIL_LEAK"
+
+    mock_client = AsyncMock()
+    mock_client.post.return_value = mock_resp
+    mock_ctx = AsyncMock()
+    mock_ctx.__aenter__.return_value = mock_client
+    mock_ctx.__aexit__.return_value = None
+
+    with patch("app.providers.gemini.httpx.AsyncClient", return_value=mock_ctx):
+        with pytest.raises(LLMError) as exc_info:
+            await prov.generate("hello")
+
+    assert "INTERNAL_UPSTREAM_SECRET_DETAIL_LEAK" not in str(exc_info.value)
+    assert "AIzaFakeTestSecretKeyValue12345" not in str(exc_info.value)
+    call_kwargs = mock_client.post.call_args.kwargs
+    assert "?key=" not in mock_client.post.call_args.args[0]
+    assert call_kwargs["headers"]["x-goog-api-key"] == "AIzaFakeTestSecretKeyValue12345"
+
+
+def test_sandbox_hardening_limits_truncation_and_error_sanitization():
+    from unittest.mock import patch
+    from app.execution import sandbox
+    from app.execution.models import CodeExecutionRequest
+
+    # Unused memory/cpus client overrides removed from request model
+    assert "memory" not in CodeExecutionRequest.model_fields
+    assert "cpus" not in CodeExecutionRequest.model_fields
+
+    # >64KB stdout truncated cleanly
+    oversized = "A" * (sandbox.MAX_OUTPUT_BYTES + 2048)
+    truncated = sandbox._truncate_output(oversized)
+    assert truncated.endswith("\n[output truncated]")
+    assert len(truncated.encode("utf-8")) <= sandbox.MAX_OUTPUT_BYTES + 64
+
+    # Oversized test_input (>64KB) rejected cleanly by /api/v1/execute
+    RateLimitMiddleware.reset()
+    with _override_db_none():
+        res = client.post(
+            "/api/v1/execute",
+            json={"source_code": "print(1)", "language": "python", "test_input": "1" * 70000},
+            headers=_auth_headers(),
+        )
+    assert res.status_code in (400, 422)
+
+    # Docker CLI args enforce swap + fsize ulimit, and host exceptions never leak paths
+    captured_cmds = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = "ok"
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        if cmd[:2] == ["docker", "run"]:
+            captured_cmds.append(cmd)
+        return FakeProc()
+
+    with patch("app.execution.sandbox._docker_available", return_value=True), patch(
+        "app.execution.sandbox.subprocess.run", side_effect=fake_run
+    ):
+        ok_res = sandbox.execute_python("print(1)")
+    assert ok_res.status == "success"
+    assert captured_cmds
+    assert "--memory-swap" in captured_cmds[0]
+    assert f"fsize={sandbox.DEFAULT_FSIZE_LIMIT}" in captured_cmds[0]
+
+    def fake_fail_run(cmd, **kwargs):
+        if cmd[:2] == ["docker", "run"]:
+            raise RuntimeError("/secret/host/docker.sock failure")
+        return FakeProc()
+
+    with patch("app.execution.sandbox._docker_available", return_value=True), patch(
+        "app.execution.sandbox.subprocess.run", side_effect=fake_fail_run
+    ):
+        err_res = sandbox.execute_python("print(1)")
+    assert err_res.status == "sandbox_error"
+    assert "/secret/host/docker.sock" not in (err_res.error or "")
+
+    # Testing min_val > max_val rejected with 422
+    r_bad_boundary = client.post(
+        "/api/v1/testing/boundary",
+        json={"min_val": 100, "max_val": 10},
+        headers=_auth_headers(),
+    )
+    assert r_bad_boundary.status_code == 422
+    r_bad_diff = client.post(
+        "/api/v1/testing/differential",
+        json={"min_val": 100, "max_val": 10},
+        headers=_auth_headers(),
+    )
+    assert r_bad_diff.status_code == 422
+
+
+def test_slowapi_testing_route_enforces_429_with_cors(monkeypatch):
+    monkeypatch.delenv("DIA_DISABLE_RATE_LIMIT", raising=False)
+    RateLimitMiddleware.reset()
+    try:
+        limit, _ = RateLimitMiddleware.GROUP_LIMITS["testing"]
+        headers = {**_auth_headers(), "Origin": "http://localhost:3001", "X-Forwarded-For": "198.51.100.99"}
+        for _ in range(limit):
+            r = client.post("/api/v1/testing/boundary", json={"min_val": 1, "max_val": 5, "max_len": 5}, headers=headers)
+            assert r.status_code == 200
+        blocked = client.post("/api/v1/testing/boundary", json={"min_val": 1, "max_val": 5, "max_len": 5}, headers=headers)
+        assert blocked.status_code == 429
+        assert "Retry-After" in blocked.headers
+        assert blocked.headers.get("access-control-allow-origin") == "http://localhost:3001"
+    finally:
+        RateLimitMiddleware.reset()
+
+
+def test_phase3_password_policy_full_logout_cors_and_problem_url():
+    from app.core.auth import create_refresh_token, verify_token
+    from app.core.config import Settings
+    from app.schemas.problem import ProblemCreate, ProblemUpdate
+
+    # Password complexity + common password denylist
+    RateLimitMiddleware.reset()
+    with _override_db_none():
+        for weak_pw in ("password123", "onlylowercaseletters", "123456789012", "Abcdefgh"):
+            r = client.post(
+                "/api/v1/auth/register",
+                json={"email": "weakpw@example.com", "password": weak_pw},
+            )
+            assert r.status_code == 422, f"Expected 422 for weak password: {weak_pw}"
+
+    # Logout revokes both access token and refresh token
+    access_tok = create_access_token({"sub": "00000000-0000-0000-0000-000000000003", "email": "both@example.com"})
+    refresh_tok = create_refresh_token({"sub": "00000000-0000-0000-0000-000000000003", "email": "both@example.com"})
+    assert verify_token(access_tok) is not None
+    assert verify_token(refresh_tok) is not None
+
+    res_out = client.post(
+        "/api/v1/auth/logout",
+        json={"refresh_token": refresh_tok},
+        headers={"Authorization": f"Bearer {access_tok}"},
+    )
+    assert res_out.status_code == 200
+    assert verify_token(access_tok) is None
+    assert verify_token(refresh_tok) is None
+
+    # Wildcard CORS origin stripped
+    s = Settings(CORS_ORIGINS="*, https://dia-three-gray.vercel.app/, http://localhost:3001")
+    assert "*" not in s.cors_origins_list
+    assert s.cors_origins_list == ["https://dia-three-gray.vercel.app", "http://localhost:3001"]
+
+    # Stored-XSS / unsafe problem_url rejected
+    for unsafe_url in ("javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "http://127.0.0.1/admin", "https://localhost:8001/x"):
+        with pytest.raises(Exception):
+            ProblemCreate(title="XSS Test", description="Desc", problem_url=unsafe_url)
+        with pytest.raises(Exception):
+            ProblemUpdate(problem_url=unsafe_url)
+
+    valid_p = ProblemCreate(title="Two Sum", description="Find pair", problem_url="https://leetcode.com/problems/two-sum/")
+    assert valid_p.problem_url == "https://leetcode.com/problems/two-sum/"

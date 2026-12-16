@@ -5,12 +5,18 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 
 from app.api.feedback_routes import ensure_bug_reports_table, router as feedback_router
 from app.api.routes import router as api_router, init_orchestration
-from app.core.config import settings
-from app.core.rate_limit import RateLimitMiddleware, SecurityHeadersMiddleware
+from app.core.config import settings, validate_jwt_secret
+from app.core.rate_limit import (
+    DIARateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    limiter,
+    rate_limit_exceeded_handler,
+)
 from app.database.session import engine
 from app.execution.router import router as execution_router
 from app.ingestion.router import router as ingestion_router
@@ -39,19 +45,32 @@ def _ensure_profile_privacy_columns() -> None:
         logger.warning("Non-fatal schema check skipped: %s", exc)
 
 
+def _ensure_revoked_tokens_table() -> None:
+    """Idempotently create revoked_tokens table so JWT revocation persists across restarts."""
+    if engine is None:
+        return
+    ddl = """
+    CREATE TABLE IF NOT EXISTS revoked_tokens (
+        jti VARCHAR(64) PRIMARY KEY,
+        expires_at TIMESTAMPTZ NOT NULL,
+        revoked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires_at ON revoked_tokens(expires_at);
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(ddl))
+    except Exception as exc:
+        logger.warning("Non-fatal revoked_tokens table check skipped: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     """Initialize AI providers, security checks, schema migrations, and orchestration service."""
-    if settings.RENDER_EXTERNAL_URL and (
-        settings.JWT_SECRET_KEY == "dia-secret-key-change-in-production"
-        or len(settings.JWT_SECRET_KEY.strip()) < 24
-    ):
-        logger.critical(
-            "Production startup detected weak/default JWT_SECRET_KEY; rotating ephemeral runtime signing secret."
-        )
-        settings.JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
+    validate_jwt_secret()
 
     _ensure_profile_privacy_columns()
+    _ensure_revoked_tokens_table()
     ensure_bug_reports_table(engine)
     provider_manager = ProviderManager()
     orchestration = OrchestrationService(provider_manager)
@@ -68,9 +87,11 @@ app = FastAPI(
     openapi_url=None if is_production else "/openapi.json",
     lifespan=lifespan,
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 # Register innermost first so CORSMiddleware is OUTERMOST and wraps 429/error responses cleanly
-app.add_middleware(RateLimitMiddleware)
+app.add_middleware(DIARateLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,

@@ -48,7 +48,8 @@ def cleanup_test_profiles():
 def _make_token(user_id: str) -> str:
     """Create a JWT for tests using the same secret key as auth module."""
     from jose import jwt
-    return jwt.encode({"sub": user_id}, settings.JWT_SECRET_KEY, algorithm="HS256")
+    from app.core.auth import get_secret_key
+    return jwt.encode({"sub": user_id}, get_secret_key(), algorithm="HS256")
 
 
 def _auth_headers(user_id: str):

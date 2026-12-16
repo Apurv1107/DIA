@@ -1,7 +1,7 @@
 'use client'
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { apiRequest, post } from '@/lib/api'
+import { apiRequest, logoutSession, post } from '@/lib/api'
 import { User } from '@/types'
 
 const MAX_AUTH_ATTEMPTS = 5
@@ -193,9 +193,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('dia_token') : null
-    if (token) {
+    const refreshToken =
+      typeof window !== 'undefined' ? localStorage.getItem('dia_refresh_token') : null
+    if (token || refreshToken) {
       try {
-        await apiRequest('/api/v1/auth/logout', { method: 'POST' })
+        await logoutSession(refreshToken)
       } catch {
         // Ignore network errors on logout
       }

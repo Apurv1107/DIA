@@ -4,9 +4,9 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func
 
 from app.api.deps import CurrentUser, DbSession
@@ -18,6 +18,7 @@ from app.core.auth import (
     verify_password,
     verify_refresh_token,
 )
+from app.core.rate_limit import limiter
 from app.models import (
     LearningRecord,
     PlatformConnection,
@@ -31,12 +32,40 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 
 _DUMMY_BCRYPT_HASH = get_password_hash("dia-constant-time-dummy-secret")
 _optional_bearer = HTTPBearer(auto_error=False)
+_COMMON_WEAK_PASSWORDS = {
+    "password",
+    "password1",
+    "password123",
+    "12345678",
+    "123456789",
+    "1234567890",
+    "qwerty123",
+    "admin123",
+    "letmein123",
+    "welcome123",
+    "iloveyou",
+    "abc12345",
+}
 
 
 class UserRegister(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=72)
     full_name: str | None = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        if v.strip().lower() in _COMMON_WEAK_PASSWORDS:
+            raise ValueError("Password is too common. Choose a stronger passphrase.")
+        has_letter = any(c.isalpha() for c in v)
+        has_digit = any(c.isdigit() for c in v)
+        has_special = any(not c.isalnum() for c in v)
+        if not (has_letter and has_digit and (has_special or len(v) >= 12)):
+            raise ValueError(
+                "Password must include letters, numbers, and either a symbol or at least 12 characters."
+            )
+        return v
 
 
 class UserLogin(BaseModel):
@@ -46,6 +75,10 @@ class UserLogin(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str = Field(..., min_length=16, max_length=2048)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: Optional[str] = Field(default=None, max_length=2048)
 
 
 class PrivacyUpdateRequest(BaseModel):
@@ -380,7 +413,8 @@ def _seed_starter_problem_for_user(db: DbSession, user_id: Any) -> None:
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-async def register(user_in: UserRegister, db: DbSession) -> Any:
+@limiter.limit("20/minute")
+async def register(request: Request, user_in: UserRegister, db: DbSession) -> Any:
     """Register a new user with email and password (>= 8 chars)."""
     normalized_email = user_in.email.strip().lower()
     existing = db.query(Profile).filter(func.lower(Profile.email) == normalized_email).first()
@@ -416,7 +450,8 @@ async def register(user_in: UserRegister, db: DbSession) -> Any:
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(user_in: UserLogin, db: DbSession) -> Any:
+@limiter.limit("20/minute")
+async def login(request: Request, user_in: UserLogin, db: DbSession) -> Any:
     """Login with email and password, returns JWT access + refresh tokens."""
     normalized_email = user_in.email.strip().lower()
     user = db.query(Profile).filter(func.lower(Profile.email) == normalized_email).first()
@@ -444,7 +479,8 @@ async def login(user_in: UserLogin, db: DbSession) -> Any:
 
 
 @router.post("/demo-session", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-async def create_ephemeral_demo_session(db: DbSession) -> Any:
+@limiter.limit("20/minute")
+async def create_ephemeral_demo_session(request: Request, db: DbSession) -> Any:
     """Provision an isolated ephemeral demo user per visitor (no shared mutable state)."""
     slug = secrets.token_hex(6)
     demo_email = f"demo_{slug}@demo.dia.local"
@@ -473,7 +509,8 @@ async def create_ephemeral_demo_session(db: DbSession) -> Any:
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh_session(payload: RefreshRequest, db: DbSession) -> Any:
+@limiter.limit("20/minute")
+async def refresh_session(request: Request, payload: RefreshRequest, db: DbSession) -> Any:
     """Rotate refresh token cleanly for web/mobile sessions."""
     decoded = verify_refresh_token(payload.refresh_token)
     if not decoded or not decoded.get("sub"):
@@ -494,10 +531,15 @@ async def refresh_session(payload: RefreshRequest, db: DbSession) -> Any:
 
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
-async def logout(creds: Optional[HTTPAuthorizationCredentials] = Depends(_optional_bearer)) -> dict:
-    """Revoke active Bearer JWT on logout."""
+async def logout(
+    payload: Optional[LogoutRequest] = Body(default=None),
+    creds: Optional[HTTPAuthorizationCredentials] = Depends(_optional_bearer),
+) -> dict:
+    """Revoke active Bearer access JWT and optional refresh token on logout."""
     if creds and creds.credentials:
         revoke_token(creds.credentials)
+    if payload and payload.refresh_token:
+        revoke_token(payload.refresh_token)
     return {"message": "Successfully logged out and session token revoked"}
 
 
