@@ -23,6 +23,7 @@ import {
   SUPPORTED_LANGUAGES,
 } from '@/lib/codeRunner'
 import { patch, post } from '@/lib/api'
+import { getAiEngineConfig, runLocalCodeReview } from '@/lib/aiEngine'
 import { useAuth } from '@/hooks/useAuth'
 import {
   Activity,
@@ -583,10 +584,14 @@ export function CodeEditorWorkspace({
                 setReviewBusy(true)
                 setActiveConsoleTab('profiler')
                 try {
-                  const rev = await post<any>(`/api/v1/problems/${problemId}/review-code`, {
-                    language,
-                    source_code: code,
-                  })
+                  const aiCfg = getAiEngineConfig()
+                  const rev =
+                    aiCfg.mode === 'local_ollama'
+                      ? await runLocalCodeReview(language, code, problemUrl || storageKey, aiCfg)
+                      : await post<any>(`/api/v1/problems/${problemId}/review-code`, {
+                          language,
+                          source_code: code,
+                        })
                   setReviewResult(rev)
                 } catch {
                   // Ignore gracefully if offline

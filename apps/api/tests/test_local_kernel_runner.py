@@ -206,3 +206,65 @@ def test_loopback_authenticated_shutdown_endpoint():
         assert not t.is_alive(), "Runner HTTP thread failed to shut down"
     finally:
         server.server_close()
+
+
+def test_local_llm_models_and_generate_endpoints(monkeypatch):
+    runner = _load_runner_module()
+    tok = "LlmBridgeToken_1234567890abcd"
+    runner.set_session_token(tok)
+
+    def fake_http_json_request(url: str, payload=None, timeout: float = 1.5):
+        if url.endswith("/api/tags"):
+            return {"models": [{"name": "qwen2.5-coder:7b"}]}
+        if url.endswith("/v1/models"):
+            return {"data": [{"id": "deepseek-r1-distill"}]}
+        if url.endswith("/api/generate"):
+            assert payload["model"] == "qwen2.5-coder:7b"
+            return {"response": '{"ok": true}', "prompt_eval_count": 40, "eval_count": 20}
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(runner, "_http_json_request", fake_http_json_request)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), runner.RunnerHandler)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+
+    try:
+        base = f"http://127.0.0.1:{port}"
+        assert httpx.get(f"{base}/llm/models").status_code == 401
+
+        r_models = httpx.get(f"{base}/llm/models", headers={"X-DIA-Runner-Token": tok})
+        assert r_models.status_code == 200
+        backends = r_models.json()["backends"]
+        assert backends["ollama"]["available"] is True
+        assert backends["ollama"]["models"] == ["qwen2.5-coder:7b"]
+        assert backends["lmstudio"]["models"] == ["deepseek-r1-distill"]
+
+        r_unauth = httpx.post(
+            f"{base}/llm/generate",
+            headers={"X-DIA-Runner-Token": "wrong"},
+            json={"backend": "ollama", "model": "qwen2.5-coder:7b", "prompt": "hi"},
+        )
+        assert r_unauth.status_code == 401
+
+        r_bad_backend = httpx.post(
+            f"{base}/llm/generate",
+            headers={"X-DIA-Runner-Token": tok},
+            json={"backend": "evil-remote", "model": "m", "prompt": "hi"},
+        )
+        assert r_bad_backend.status_code == 400
+
+        r_ok = httpx.post(
+            f"{base}/llm/generate",
+            headers={"X-DIA-Runner-Token": tok},
+            json={"backend": "ollama", "model": "qwen2.5-coder:7b", "prompt": "solve two sum"},
+        )
+        assert r_ok.status_code == 200
+        body = r_ok.json()
+        assert body["ok"] is True
+        assert body["content"] == '{"ok": true}'
+        assert body["input_tokens"] == 40
+    finally:
+        server.shutdown()
+        server.server_close()

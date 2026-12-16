@@ -1,3 +1,5 @@
+import { getByokHeadersForPath } from './aiEngine'
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001'
 
 async function extractErrorMessage(res: Response): Promise<string> {
@@ -35,6 +37,7 @@ export async function apiRequest(
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    ...getByokHeadersForPath(path),
   }
 
   if (options.headers) {
