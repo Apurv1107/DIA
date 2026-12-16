@@ -13,6 +13,7 @@ import logging
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
+from app.providers.base import LLMProvider
 from app.providers.manager import ProviderManager
 from app.agents.json_utils import parse_agent_json
 
@@ -142,6 +143,7 @@ class VisualTraceGenerator:
         primary_pattern: Optional[str] = None,
         optimal_code: Optional[str] = None,
         custom_input: Optional[str] = None,
+        provider_override: Optional[LLMProvider] = None,
     ) -> Dict[str, Any]:
         prompt = f"""Problem Title: {problem_title}
 Detected Pattern: {primary_pattern or "Auto-detect best DSA pattern"}
@@ -160,6 +162,8 @@ Problem Statement:
             prompt=f"{SYSTEM_PROMPT}\n\n{prompt}",
             schema=schema,
             temperature=0.2,
+            tier="heavy",
+            provider_override=provider_override,
         )
 
         trace = parse_agent_json(

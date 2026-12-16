@@ -210,34 +210,64 @@ def test_auth_validation_and_error_messages():
 
 @pytest.mark.skipif(engine is None, reason="DATABASE_URL not configured")
 def test_orchestration_v2_persistence_caching_and_pattern_idempotency():
-    email = f"orch_{uuid4().hex[:8]}@example.com"
-    _CLEANUP_EMAILS.append(email)
-    reg = client.post("/api/v1/auth/register", json={"email": email, "password": "Password123!"})
-    assert reg.status_code == 201
-    user_id = reg.json()["user_id"]
-    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    from app.main import _ensure_canonical_analyses_table
+    from app.models import CanonicalAnalysis, ProblemAnalysis, Solution
 
-    prob = client.post(
-        "/api/v1/problems",
-        json={"title": "Contains Duplicate", "description": "Check duplicates in array", "difficulty": "easy"},
-        headers=headers,
-    ).json()
-    problem_id = prob["id"]
+    _ensure_canonical_analyses_table()
 
-    # Mock ProviderManager responses across all 6 agents (including duplicate pattern name to test dedup!)
-    responses = [
-        # 1. ProblemAnalyzer
-        '{"objective":"Check duplicates","inputs":"nums","outputs":"bool","constraints":["n<=10^5"],"edge_cases":["empty"],"observations":["Hash set gives O(1) lookup"],"difficulty_assessment":"easy"}',
-        # 2. PatternDetector (primary and secondary share "Hash Set" to test dedup!)
-        '{"primary_pattern":"Hash Set","secondary_patterns":["Hash Set","Sorting"],"candidate_algorithms":["Hash lookup"],"data_structures":["Set"],"confidence_score":0.92,"reasoning":"Fast membership check"}',
-        # 3. SolutionGenerator
-        '{"approaches":[{"approach_type":"brute_force","description":"Nested loops","algorithm_steps":["Loop i","Loop j"],"python_code":"def f(a): return len(a)!=len(set(a))","cpp_code":"bool f(){return false;}","time_complexity":"O(n^2)","space_complexity":"O(1)","correctness_notes":"Checks all pairs","trade_offs":"Slow"},{"approach_type":"optimal","description":"Hash set","algorithm_steps":["Insert into set"],"python_code":"def f(a): return len(a)!=len(set(a))","cpp_code":"bool f(){return true;}","time_complexity":"O(n)","space_complexity":"O(n)","correctness_notes":"Exact","trade_offs":"Uses O(n) memory"}]}',
-        # 4 & 6 (ComplexityAnalyzer & LearningRecommender)
-        '{"time_complexity":"O(n)","space_complexity":"O(n)","bottlenecks":[],"constraint_compatibility":"Fits easily","trade_offs":"Space vs time","optimization_opportunities":[]}',
-        '{"related_problems":["Two Sum"],"weak_patterns":[],"revision_tasks":["Review sets"],"next_objectives":["Sliding Window"]}',
-        # 5. ExplanationGenerator
-        '{"algorithm_explanation":"Track seen elements","step_by_step":["Init set","Check membership"],"dry_run":"nums=[1,2,1] -> true","correctness_reasoning":"Set invariant","optimization_reasoning":"O(n^2) to O(n)","real_world_applications":["Deduplication pipelines"]}',
-    ]
+    run_tag = uuid4().hex[:8]
+    canonical_slug = f"contains-dup-{run_tag}"
+    email1 = f"orch1_{run_tag}@example.com"
+    email2 = f"orch2_{run_tag}@example.com"
+    _CLEANUP_EMAILS.extend([email1, email2])
+
+    reg1 = client.post("/api/v1/auth/register", json={"email": email1, "password": "Password123!"})
+    reg2 = client.post("/api/v1/auth/register", json={"email": email2, "password": "Password123!"})
+    assert reg1.status_code == 201 and reg2.status_code == 201
+    user1_id = reg1.json()["user_id"]
+    user2_id = reg2.json()["user_id"]
+    headers1 = {"Authorization": f"Bearer {reg1.json()['access_token']}"}
+    headers2 = {"Authorization": f"Bearer {reg2.json()['access_token']}"}
+
+    prob_payload = {
+        "title": "Contains Duplicate",
+        "description": "Check duplicates in array",
+        "difficulty": "easy",
+        "platform": "leetcode",
+        "platform_id": canonical_slug,
+        "problem_url": f"https://leetcode.com/problems/{canonical_slug}/",
+    }
+    prob1_id = client.post("/api/v1/problems", json=prob_payload, headers=headers1).json()["id"]
+    prob2_id = client.post("/api/v1/problems", json=prob_payload, headers=headers2).json()["id"]
+
+    # Mock 2 consolidated LLM calls (Stage 1 Strategy + Stage 2 Synthesis)
+    stage1_json = (
+        '{"problem_analysis":{"objective":"Check duplicates","inputs":"nums","outputs":"bool",'
+        '"constraints":["n<=10^5"],"edge_cases":["empty"],"observations":["Hash set gives O(1) lookup"],'
+        '"difficulty_assessment":"easy"},'
+        '"pattern_detection":{"primary_pattern":"Hash Set","secondary_patterns":["Hash Set","Sorting"],'
+        '"candidate_algorithms":["Hash lookup"],"data_structures":["Set"],"confidence_score":0.92,'
+        '"reasoning":"Fast membership check"},'
+        '"recommendations":{"related_problems":["Two Sum"],"weak_patterns":[],'
+        '"revision_tasks":["Review sets"],"next_objectives":["Sliding Window"]}}'
+    )
+    stage2_json = (
+        '{"approaches":['
+        '{"approach_type":"brute_force","description":"Nested loops","bottleneck":"O(n^2) pairs",'
+        '"mental_leap":"Trade space for O(1) lookup","algorithm_steps":["Loop i","Loop j"],'
+        '"python_code":"def f(a): return len(a)!=len(set(a))","cpp_code":"bool f(){return false;}","rust_code":"",'
+        '"time_complexity":"O(n^2)","space_complexity":"O(1)","correctness_notes":"Checks all pairs","trade_offs":"Slow"},'
+        '{"approach_type":"optimal","description":"Hash set","bottleneck":"Optimal bound reached",'
+        '"mental_leap":"Single pass seen set","algorithm_steps":["Insert into set"],'
+        '"python_code":"def f(a): return len(a)!=len(set(a))","cpp_code":"bool f(){return true;}","rust_code":"",'
+        '"time_complexity":"O(n)","space_complexity":"O(n)","correctness_notes":"Exact","trade_offs":"Uses O(n) memory"}],'
+        '"complexity":{"time_complexity":"O(n)","space_complexity":"O(n)","bottlenecks":[],'
+        '"constraint_compatibility":"Fits easily","trade_offs":"Space vs time","optimization_opportunities":[]},'
+        '"explanation":{"algorithm_explanation":"Track seen elements","step_by_step":["Init set","Check membership"],'
+        '"dry_run":"nums=[1,2,1] -> true","correctness_reasoning":"Set invariant",'
+        '"optimization_reasoning":"O(n^2) to O(n)","real_world_applications":["Deduplication pipelines"]}}'
+    )
+    responses = [stage1_json, stage2_json]
     call_idx = {"i": 0}
 
     async def fake_generate(*args, **kwargs):
@@ -260,32 +290,143 @@ def test_orchestration_v2_persistence_caching_and_pattern_idempotency():
 
     orch = OrchestrationService(pm)
 
-    # First run: executes LLM calls and persists v2 payload
-    res1 = asyncio.run(orch.analyze_problem(user_id=user_id, problem_id=problem_id, force_refresh=False))
-    assert res1["cached"] is False
-    assert res1["pattern_detection"]["primary_pattern"] == "Hash Set"
-    assert len(res1["solutions"]) == 4  # 2 approaches x (Python + C++)
-    assert res1["explanation"]["dry_run"] == "nums=[1,2,1] -> true"
-    assert call_idx["i"] == 6
-
-    # Verify AgentRun rows all completed (no stuck 'started' run2) and recorded tokens!
-    db = SessionLocal()
     try:
-        runs = db.query(AgentRun).filter(AgentRun.problem_id == problem_id).all()
-        assert len(runs) == 6
-        assert all(r.status == "completed" for r in runs)
-        assert all(r.input_tokens == 110 and r.output_tokens == 90 for r in runs)
-        pp_count = db.query(ProblemPattern).filter(ProblemPattern.problem_id == problem_id).count()
-        assert pp_count == 2  # "Hash Set" deduplicated + "Sorting"
+        # 1. User 1 first run: 2 LLM calls + user DB + global canonical cache populated
+        res1 = asyncio.run(orch.analyze_problem(user_id=user1_id, problem_id=prob1_id, force_refresh=False))
+        assert res1["cached"] is False
+        assert res1["pattern_detection"]["primary_pattern"] == "Hash Set"
+        assert len(res1["solutions"]) == 4  # 2 approaches x (Python + C++)
+        assert res1["explanation"]["dry_run"] == "nums=[1,2,1] -> true"
+        assert call_idx["i"] == 2
+
+        db = SessionLocal()
+        try:
+            runs = db.query(AgentRun).filter(AgentRun.problem_id == prob1_id).all()
+            assert len(runs) == 2
+            assert {r.task_type for r in runs} == {"consolidated_strategy", "consolidated_synthesis"}
+            assert all(r.status == "completed" for r in runs)
+            assert all(r.input_tokens == 110 and r.output_tokens == 90 for r in runs)
+            pp_count = db.query(ProblemPattern).filter(ProblemPattern.problem_id == prob1_id).count()
+            assert pp_count == 2  # "Hash Set" deduplicated + "Sorting"
+        finally:
+            db.close()
+
+        # 2. User 1 second run: user cache hit, 0 extra LLM calls
+        res2 = asyncio.run(orch.analyze_problem(user_id=user1_id, problem_id=prob1_id, force_refresh=False))
+        assert res2["cached"] is True
+        assert res2.get("cache_scope") == "user"
+        assert call_idx["i"] == 2
+
+        # 3. User 2 on same canonical problem: global canonical cache hit, 0 extra LLM calls
+        res_global = asyncio.run(orch.analyze_problem(user_id=user2_id, problem_id=prob2_id, force_refresh=False))
+        assert res_global["cached"] is True
+        assert res_global.get("cache_scope") == "global"
+        assert res_global["pattern_detection"]["primary_pattern"] == "Hash Set"
+        assert len(res_global["solutions"]) == 4
+        assert call_idx["i"] == 2
+
+        db = SessionLocal()
+        try:
+            assert db.query(ProblemAnalysis).filter(ProblemAnalysis.problem_id == prob2_id).count() >= 1
+            assert db.query(Solution).filter(Solution.problem_id == prob2_id).count() == 4
+        finally:
+            db.close()
+
+        # 4. User 1 force_refresh=True: re-runs 2 calls cleanly without pattern IntegrityError
+        res3 = asyncio.run(orch.analyze_problem(user_id=user1_id, problem_id=prob1_id, force_refresh=True))
+        assert res3["cached"] is False
+        assert call_idx["i"] == 4
+        assert len(res3["solutions"]) == 4
     finally:
-        db.close()
+        db = SessionLocal()
+        try:
+            db.query(CanonicalAnalysis).filter(CanonicalAnalysis.problem_identifier == canonical_slug).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()
 
-    # Second run without force_refresh: instant cache hit, zero extra LLM calls!
-    res2 = asyncio.run(orch.analyze_problem(user_id=user_id, problem_id=problem_id, force_refresh=False))
-    assert res2["cached"] is True
-    assert call_idx["i"] == 6  # No new LLM calls!
 
-    # Third run WITH force_refresh=True: re-runs cleanly without ProblemPattern IntegrityError or duplicate solutions!
-    res3 = asyncio.run(orch.analyze_problem(user_id=user_id, problem_id=problem_id, force_refresh=True))
-    assert res3["cached"] is False
-    assert len(res3["solutions"]) == 4
+# ---------------------------------------------------------------------------
+# 6. ProviderManager Multi-Model Pool, 429 Cooldown, Tiers & BYOK Override
+# ---------------------------------------------------------------------------
+
+def test_provider_manager_429_cooldown_fast_tier_and_byok_override():
+    from app.providers.base import LLMProvider, parse_retry_after
+    from app.providers.manager import ProviderSlot
+    from app.providers.openai_compat import OpenAICompatibleProvider
+
+    assert parse_retry_after({"retry-after": "17"}) == 17.0
+    assert parse_retry_after({"retry-after": "0"}) is None
+    assert parse_retry_after({"retry-after": "9999"}) == 600.0
+
+    class StubProvider(LLMProvider):
+        def __init__(self, name: str, model: str, fail_429: bool = False):
+            self._name = name
+            self._model = model
+            self._fail_429 = fail_429
+            self.calls = 0
+
+        @property
+        def name(self) -> str:
+            return self._name
+
+        @property
+        def model(self) -> str:
+            return self._model
+
+        async def generate(self, prompt: str, schema=None, temperature: float = 0.3, max_tokens=None):
+            self.calls += 1
+            if self._fail_429:
+                raise LLMError("Rate limit hit", provider=self._name, status_code=429, retry_after_seconds=30.0)
+            return LLMResponse(content=f'{{"from":"{self._name}:{self._model}"}}', model=self._model, provider=self._name)
+
+    p_heavy_bad = StubProvider("groq", "llama-3.3-70b-versatile", fail_429=True)
+    p_heavy_ok = StubProvider("gemini", "gemini-2.5-flash", fail_429=False)
+    p_fast = StubProvider("cerebras", "llama3.1-8b", fail_429=False)
+
+    pm = object.__new__(ProviderManager)
+    pm._providers = {"groq": p_heavy_bad, "gemini": p_heavy_ok, "cerebras": p_fast}
+    pm._slots = [
+        ProviderSlot(provider_name="groq", model="llama-3.3-70b-versatile", tier="heavy", client=p_heavy_bad),
+        ProviderSlot(provider_name="gemini", model="gemini-2.5-flash", tier="heavy", client=p_heavy_ok),
+        ProviderSlot(provider_name="cerebras", model="llama3.1-8b", tier="fast", client=p_fast),
+    ]
+    pm._cooldowns = {}
+    import threading
+    pm._lock = threading.Lock()
+
+    # Heavy call: p_heavy_bad returns 429 -> fails over ONCE to p_heavy_ok without retrying p_heavy_bad
+    res1 = asyncio.run(pm.generate_with_fallback("solve", max_retries=2, tier="heavy"))
+    assert res1.provider == "gemini"
+    assert p_heavy_bad.calls == 1
+
+    # Status shows slot 0 in cooldown
+    statuses = pm.get_status()
+    assert statuses[0]["available"] is False and statuses[0]["cooldown_remaining_sec"] > 0
+    assert statuses[1]["available"] is True
+
+    # Subsequent heavy call skips cooled-down p_heavy_bad completely
+    res2 = asyncio.run(pm.generate_with_fallback("solve again", tier="heavy"))
+    assert res2.provider == "gemini"
+    assert p_heavy_bad.calls == 1
+
+    # Fast tier prefers fast slot first
+    res_fast = asyncio.run(pm.generate_with_fallback("fast review", tier="fast"))
+    assert res_fast.provider == "cerebras"
+    assert p_fast.calls == 1
+
+    # BYOK provider_override bypasses pool completely
+    byok = StubProvider("mistral", "codestral-latest", fail_429=False)
+    res_byok = asyncio.run(pm.generate_with_fallback("byok test", provider_override=byok))
+    assert res_byok.provider == "mistral"
+    assert byok.calls == 1
+
+    # OpenAICompatibleProvider builds clean endpoint URL
+    ocp = OpenAICompatibleProvider(
+        api_key="k_test_123456",
+        model="llama-3.3-70b",
+        base_url="https://api.cerebras.ai/v1/",
+        provider_name="cerebras",
+    )
+    assert ocp._endpoint == "https://api.cerebras.ai/v1/chat/completions"
+    assert ocp.name == "cerebras"

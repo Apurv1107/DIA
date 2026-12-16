@@ -106,3 +106,19 @@ class LearningRecommendationOutput(BaseModel):
     weak_patterns: List[str] = Field(default_factory=list, description="Patterns needing review")
     revision_tasks: List[str] = Field(default_factory=list, description="Suggested revision tasks")
     next_objectives: List[str] = Field(default_factory=list, description="Next learning objectives")
+
+
+class Stage1StrategyOutput(BaseModel):
+    """Consolidated Stage 1 output: problem analysis + pattern detection + study recommendations."""
+
+    problem_analysis: ProblemAnalysisOutput
+    pattern_detection: PatternDetectionOutput
+    recommendations: LearningRecommendationOutput
+
+
+class Stage2SynthesisOutput(BaseModel):
+    """Consolidated Stage 2 output: 3-tier code solutions + complexity + walkthrough explanation."""
+
+    approaches: List[SolutionApproach] = Field(..., description="brute_force, optimized, optimal solutions")
+    complexity: ComplexityAnalysisOutput
+    explanation: ExplanationOutput

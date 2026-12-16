@@ -15,6 +15,7 @@ import re
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
+from app.providers.base import LLMProvider
 from app.providers.manager import ProviderManager
 from app.agents.json_utils import parse_agent_json
 
@@ -198,6 +199,7 @@ class AudioExplainerGenerator:
         primary_pattern: Optional[str],
         visual_steps: List[Dict[str, Any]],
         synthesize_audio: bool = True,
+        provider_override: Optional[LLMProvider] = None,
     ) -> Dict[str, Any]:
         max_step = max(0, len(visual_steps) - 1)
         steps_summary = "\n".join(
@@ -221,6 +223,8 @@ IMPORTANT: Do NOT end on an unanswered question! Ensure Maya resolves Alex's fin
             prompt=f"{SYSTEM_PROMPT}\n\n{prompt}",
             schema=schema,
             temperature=0.35,
+            tier="fast",
+            provider_override=provider_override,
         )
 
         dialogue = parse_agent_json(
