@@ -6,7 +6,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from app.agents.json_utils import parse_agent_json
-from app.agents.schemas import Stage1StrategyOutput, Stage2SynthesisOutput
+from app.agents.schemas import SolutionApproach, Stage1StrategyOutput, Stage2SynthesisOutput
 from app.providers.base import LLMProvider
 from app.providers.manager import ProviderManager
 from app.services.context import OrchestrationContext
@@ -24,9 +24,35 @@ _PLACEHOLDER_PATTERNS = (
     re.compile(r"raise\s+NotImplementedError", re.IGNORECASE),
     re.compile(r"\bunimplemented!\(", re.IGNORECASE),
     re.compile(r"\btodo!\(", re.IGNORECASE),
+    re.compile(r"(?:solution|implementation|framework|algorithm|code|template)\s+ready", re.IGNORECASE),
+    re.compile(r"^\s*pass\s*$", re.MULTILINE),
+    re.compile(r"\b(?:dummy|stub|skeleton)\b", re.IGNORECASE),
 )
 
 _DELEGATING_CALL_RE = re.compile(r"\b(?:solve_optimized|solve_brute|brute_force)\s*\(")
+_BOILERPLATE_LINE_RE = re.compile(
+    r"^(?:import\s+|from\s+|#include\b|using\s+namespace\b|use\s+std::|if\s+__name__\s*==|"
+    r"def\s+solve\w*\(|int\s+main\s*\(|fn\s+main\s*\(|ios_base::|ios::|cin\.tie\(|return\s+0;?|[{}()\[\];]+)$"
+)
+_ALGO_SIGNAL_RE = re.compile(
+    r"\b(?:for|while|if|elif|sort|append|push|pop|find|union|unite|merge|dfs|bfs|"
+    r"dp|map|set|dict|vec|vector|unordered_map|queue|stack|heap|parent|mid|left|right|"
+    r"dist|tree|edge|node|adj|rollback|ans|res|count|sum)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_trivial_scaffold(code: str) -> bool:
+    """Return True if a script is only empty imports/class/print boilerplate with no algorithm logic."""
+    core_lines: List[str] = []
+    for line in _non_comment_lines(code):
+        if _BOILERPLATE_LINE_RE.match(line):
+            continue
+        core_lines.append(line)
+    if len(core_lines) < 4:
+        return True
+    core_blob = "\n".join(core_lines)
+    return not bool(_ALGO_SIGNAL_RE.search(core_blob))
 
 
 def clean_complexity_notation(raw: Optional[str]) -> str:
@@ -61,31 +87,42 @@ def _non_comment_lines(code: str) -> List[str]:
     return out
 
 
+def find_approach_placeholder_issues(app: SolutionApproach, fallback_stage: str = "approach") -> List[str]:
+    """Detect lazy placeholder comments, scaffold banners, pass stubs, or trivial boilerplate in one approach."""
+    issues: List[str] = []
+    stage = app.approach_type or fallback_stage
+    lang_codes = [
+        ("python", app.python_code),
+        ("cpp", app.cpp_code),
+        ("rust", app.rust_code),
+    ]
+    for lang, code in lang_codes:
+        text = str(code or "").strip()
+        if not text:
+            if lang in ("python", "cpp"):
+                issues.append(f"{stage}.{lang}: empty implementation")
+            continue
+        matched_marker = False
+        for pat in _PLACEHOLDER_PATTERNS:
+            if pat.search(text):
+                issues.append(f"{stage}.{lang}: contains placeholder/scaffold marker")
+                matched_marker = True
+                break
+        meaningful = _non_comment_lines(text)
+        if stage in ("optimized", "optimal") and not matched_marker:
+            body_joined = "\n".join(meaningful)
+            if len(meaningful) <= 4 and (_DELEGATING_CALL_RE.search(body_joined) or (meaningful and meaningful[-1] == "pass")):
+                issues.append(f"{stage}.{lang}: lazy stub/delegation instead of full implementation")
+            elif _is_trivial_scaffold(text):
+                issues.append(f"{stage}.{lang}: trivial boilerplate with no algorithmic logic")
+    return issues
+
+
 def find_placeholder_issues(stage2: Stage2SynthesisOutput) -> List[str]:
-    """Detect lazy placeholder comments, pass stubs, or delegating wrappers across code approaches."""
+    """Detect lazy placeholder comments, pass stubs, or trivial boilerplate across code approaches."""
     issues: List[str] = []
     for idx, app in enumerate(stage2.approaches):
-        stage = app.approach_type or f"approach_{idx}"
-        lang_codes = [
-            ("python", app.python_code),
-            ("cpp", app.cpp_code),
-            ("rust", app.rust_code),
-        ]
-        for lang, code in lang_codes:
-            text = str(code or "").strip()
-            if not text:
-                if lang in ("python", "cpp"):
-                    issues.append(f"{stage}.{lang}: empty implementation")
-                continue
-            for pat in _PLACEHOLDER_PATTERNS:
-                if pat.search(text):
-                    issues.append(f"{stage}.{lang}: contains placeholder/TODO marker")
-                    break
-            meaningful = _non_comment_lines(text)
-            if stage in ("optimized", "optimal") and len(meaningful) <= 4:
-                body_joined = "\n".join(meaningful)
-                if _DELEGATING_CALL_RE.search(body_joined) or meaningful[-1] == "pass":
-                    issues.append(f"{stage}.{lang}: lazy stub/delegation instead of full implementation")
+        issues.extend(find_approach_placeholder_issues(app, fallback_stage=f"approach_{idx}"))
     return issues
 
 
@@ -224,37 +261,52 @@ Return strictly valid JSON matching the schema only."""
         total_in = resp.input_tokens or 0
         total_out = resp.output_tokens or 0
 
-        issues = find_placeholder_issues(parsed)
-        if issues:
+        # Surgical per-approach repair: if any stage (especially 'optimal') contains a stub/scaffold,
+        # regenerate ONLY that SolutionApproach with its own 4096-token budget so all 3 languages are full.
+        for idx, app in enumerate(list(parsed.approaches)):
+            app_issues = find_approach_placeholder_issues(app, fallback_stage=f"approach_{idx}")
+            if not app_issues:
+                continue
             logger.warning(
-                "Consolidated stage2 detected placeholder/stub implementations (%s); retrying once",
-                "; ".join(issues[:4]),
+                "Consolidated stage2 detected stub in %s (%s); running surgical per-approach repair",
+                app.approach_type,
+                "; ".join(app_issues[:3]),
             )
-            correction_prompt = (
-                f"{prompt}\n\n"
-                f"CRITICAL REJECTION REASONS IN PREVIOUS DRAFT: {'; '.join(issues)}.\n"
-                "Rewrite ALL approaches with complete, self-contained, executable implementations in python_code, cpp_code, and rust_code. "
-                "Zero placeholder comments, zero TODOs, and zero delegation wrappers."
-            )
-            retry_resp = await self.provider_manager.generate_with_fallback(
-                prompt=correction_prompt,
-                schema=Stage2SynthesisOutput.model_json_schema(),
+            repair_prompt = f"""You are DIA, a Principal Competitive Programmer.
+Fix ONLY the `{app.approach_type}` approach for:
+Problem: {problem_title}
+Statement excerpt: {problem_description[:2000]}
+Identified strategy: {strategy_summary}
+
+Rejection reasons from previous draft: {'; '.join(app_issues)}.
+
+Return ONE valid JSON object matching SolutionApproach schema for approach_type="{app.approach_type}":
+- python_code: COMPLETE, runnable Python 3 algorithm implementing the full data structures and logic (at least 15 lines; read/process inputs cleanly).
+- cpp_code: COMPLETE, compilable C++20 algorithm implementing the full data structures and logic.
+- rust_code: COMPLETE, idiomatic Rust algorithm implementing the full data structures and logic.
+- STRICTLY FORBIDDEN: `pass`, `# Placeholder`, `// TODO`, `"Framework Ready"`, `"Implementation Ready"`, empty classes, or print-only main functions!
+- Use plain readable Big-O notation like `O(Q log^2 Q)` (never `\\log`)."""
+
+            repair_resp = await self.provider_manager.generate_with_fallback(
+                prompt=repair_prompt,
+                schema=SolutionApproach.model_json_schema(),
                 temperature=0.15,
-                max_tokens=8192,
+                max_tokens=4096,
                 tier="heavy",
                 provider_override=provider_override,
             )
-            retry_parsed = parse_agent_json(
-                retry_resp.content,
-                Stage2SynthesisOutput,
-                provider=retry_resp.provider,
-                agent_name="consolidated_synthesis",
+            repaired_app = parse_agent_json(
+                repair_resp.content,
+                SolutionApproach,
+                provider=repair_resp.provider,
+                agent_name="consolidated_synthesis_repair",
             )
-            total_in += retry_resp.input_tokens or 0
-            total_out += retry_resp.output_tokens or 0
-            if len(find_placeholder_issues(retry_parsed)) < len(issues):
-                parsed = retry_parsed
-                resp = retry_resp
+            total_in += repair_resp.input_tokens or 0
+            total_out += repair_resp.output_tokens or 0
+            if len(find_approach_placeholder_issues(repaired_app, fallback_stage=app.approach_type)) < len(app_issues):
+                repaired_app.approach_type = app.approach_type
+                parsed.approaches[idx] = repaired_app
+                resp = repair_resp
 
         parsed = _sanitize_stage2_notation(parsed)
         context.record_usage(
