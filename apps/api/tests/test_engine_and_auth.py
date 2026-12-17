@@ -430,3 +430,146 @@ def test_provider_manager_429_cooldown_fast_tier_and_byok_override():
     )
     assert ocp._endpoint == "https://api.cerebras.ai/v1/chat/completions"
     assert ocp.name == "cerebras"
+
+
+def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
+    import json
+    from app.agents.consolidated_pipeline import (
+        ConsolidatedPipeline,
+        clean_complexity_notation,
+        find_placeholder_issues,
+    )
+    from app.agents.schemas import Stage1StrategyOutput, Stage2SynthesisOutput
+    from app.services.context import OrchestrationContext
+
+    assert clean_complexity_notation(r"O(n \log^2 n)") == "O(n log^2 n)"
+    assert clean_complexity_notation(r"$O(V \cdot \alpha(N))$") == "O(V · α(N))"
+
+    def _make_stage2_payload(opt_py: str) -> str:
+        return json.dumps(
+            {
+                "approaches": [
+                    {
+                        "approach_type": "brute_force",
+                        "description": "Try all pairs",
+                        "bottleneck": "Quadratic time",
+                        "mental_leap": "Compress states",
+                        "algorithm_steps": ["Loop"],
+                        "python_code": "def solve_brute(n):\n    return sum(range(n))",
+                        "cpp_code": "int solve(int n){return n;}",
+                        "rust_code": "fn solve(n:i32)->i32{n}",
+                        "time_complexity": "O(n^2)",
+                        "space_complexity": "O(1)",
+                        "correctness_notes": "Exact",
+                        "trade_offs": "Slow",
+                    },
+                    {
+                        "approach_type": "optimized",
+                        "description": "Prefix pass",
+                        "bottleneck": "Misses online merges",
+                        "mental_leap": "Offline divide and conquer",
+                        "algorithm_steps": ["Build"],
+                        "python_code": "def solve_optimized(n):\n    ans = 0\n    for i in range(n):\n        ans += i\n    return ans",
+                        "cpp_code": "int opt(int n){return n;}",
+                        "rust_code": "fn opt(n:i32)->i32{n}",
+                        "time_complexity": r"O(n \log n)",
+                        "space_complexity": "O(n)",
+                        "correctness_notes": "Exact",
+                        "trade_offs": "Needs extra array",
+                    },
+                    {
+                        "approach_type": "optimal",
+                        "description": "CDQ + Rollback DSU",
+                        "bottleneck": "Sorting queries takes O(n log^2 n)",
+                        "mental_leap": "Offline range queries + DSU connectivity => segment tree divide and conquer",
+                        "algorithm_steps": ["Split mid", "Rollback DSU"],
+                        "python_code": opt_py,
+                        "cpp_code": "int best(int n){return n;}",
+                        "rust_code": "fn best(n:i32)->i32{n}",
+                        "time_complexity": r"O(n \log^2 n)",
+                        "space_complexity": "O(n)",
+                        "correctness_notes": "Exact invariant",
+                        "trade_offs": "Tightest known bound",
+                    },
+                ],
+                "complexity": {
+                    "time_complexity": r"O(n \log^2 n)",
+                    "space_complexity": "O(n)",
+                    "bottlenecks": [],
+                    "constraint_compatibility": "Fits 2.0s",
+                    "trade_offs": "Offline memory vs query time",
+                    "optimization_opportunities": [],
+                },
+                "explanation": {
+                    "algorithm_explanation": "Rollback DSU over time intervals.",
+                    "step_by_step": ["Partition", "Union", "Rollback"],
+                    "dry_run": "4 nodes merged across mid",
+                    "correctness_reasoning": "Each edge spans O(log n) nodes",
+                    "optimization_reasoning": "Avoids full copies",
+                    "real_world_applications": ["Dynamic graphs"],
+                },
+            }
+        )
+
+    stub_py = "def solve_optimal(n, a):\n    # Placeholder for full CDQ + DSU implementation\n    return solve_optimized(n, a)"
+    real_py = (
+        "def solve_optimal(n, a):\n"
+        "    parent = list(range(n))\n"
+        "    def find(x):\n"
+        "        while parent[x] != x:\n"
+        "            x = parent[x]\n"
+        "        return x\n"
+        "    return sum(find(i) for i in range(n))"
+    )
+
+    bad_stage2 = Stage2SynthesisOutput.model_validate_json(_make_stage2_payload(stub_py))
+    issues = find_placeholder_issues(bad_stage2)
+    assert any("optimal.python" in issue for issue in issues)
+
+    stage1 = Stage1StrategyOutput.model_validate(
+        {
+            "problem_analysis": {
+                "objective": "Maintain connected components",
+                "inputs": "n, edges",
+                "outputs": "count",
+                "constraints": ["n <= 2e5"],
+                "edge_cases": ["n=1"],
+                "observations": ["Rollback DSU"],
+                "difficulty_assessment": "hard",
+            },
+            "pattern_detection": {
+                "primary_pattern": "Divide and Conquer",
+                "secondary_patterns": ["DSU"],
+                "candidate_algorithms": ["Rollback DSU"],
+                "data_structures": ["DSU"],
+                "confidence_score": 0.9,
+                "reasoning": "Offline edge intervals",
+            },
+            "recommendations": {},
+        }
+    )
+
+    pm = MagicMock(spec=ProviderManager)
+    pm.generate_with_fallback = AsyncMock(
+        side_effect=[
+            LLMResponse(content=_make_stage2_payload(stub_py), model="m1", provider="groq", input_tokens=50, output_tokens=100),
+            LLMResponse(content=_make_stage2_payload(real_py), model="m1", provider="groq", input_tokens=70, output_tokens=300),
+        ]
+    )
+    pipeline = ConsolidatedPipeline(pm)
+    ctx = OrchestrationContext()
+
+    res = asyncio.run(
+        pipeline.run_stage2_synthesis(
+            problem_title="2205F",
+            problem_description="Graph + DSU problem",
+            stage1=stage1,
+            context=ctx,
+        )
+    )
+    assert pm.generate_with_fallback.await_count == 2
+    assert pm.generate_with_fallback.call_args_list[0].kwargs["max_tokens"] == 8192
+    assert find_placeholder_issues(res) == []
+    assert res.complexity.time_complexity == "O(n log^2 n)"
+    assert res.approaches[2].time_complexity == "O(n log^2 n)"
+    assert ctx.usage_by_agent["consolidated_synthesis"]["output_tokens"] == 400
