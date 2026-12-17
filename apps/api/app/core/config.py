@@ -28,13 +28,25 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
     OPENROUTER_API_KEY: str = ""
+    CEREBRAS_API_KEY: str = ""
+    MISTRAL_API_KEY: str = ""
 
     LLM_PRIMARY_PROVIDER: str = "groq"
     LLM_FALLBACK_PROVIDER: str = "gemini"
 
     GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    GROQ_MODELS: str = ""
     GEMINI_MODEL: str = "gemini-flash-lite-latest"
+    GEMINI_MODELS: str = ""
     OPENROUTER_MODEL: str = "meta-llama/llama-3.1-8b-instruct:free"
+    OPENROUTER_MODELS: str = ""
+    CEREBRAS_MODELS: str = "llama-3.3-70b,qwen-3-32b"
+    MISTRAL_MODELS: str = "mistral-small-latest,open-mistral-nemo"
+
+    # Optional self-hosted Ollama / OpenAI-compatible tunnel fallback
+    LOCAL_LLM_BASE_URL: str = ""
+    LOCAL_LLM_API_KEY: str = ""
+    LOCAL_LLM_MODEL: str = "qwen2.5-coder:7b"
 
     LLM_TIMEOUT: int = 60
     LLM_MAX_RETRIES: int = 2

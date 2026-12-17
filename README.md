@@ -96,12 +96,27 @@ Pick your language (`C++ 20`, `Rust`, `Java 17`, `Python 3`, `GDScript`, etc.), 
 
 ---
 
+## Step-by-Step Guide: Run Local LLMs (Ollama / LM Studio) & BYOK
+
+To avoid free-tier cloud API rate limits (`429`) or run completely on your own GPU:
+
+1. **Install a local model runtime:** Install [Ollama](https://ollama.com/download) (or [LM Studio](https://lmstudio.ai/)) and pull a coding model:
+   ```powershell
+   ollama pull qwen2.5-coder:7b
+   ```
+   *(Ensure Ollama or LM Studio's local server on port `1234` is running.)*
+2. **Start/pair DIA's local runner:** Run `python apps/runner/dia_local_runner.py` or click **`Connect Kernel`** in the **Code Editor**.
+3. **Select your local model in DIA:** Click **`AI Engine`** in DIA's navbar → **`Local LLM`** → **`Scan Local`** → pick `qwen2.5-coder:7b` → **`Save Engine Settings`**.
+4. **Optional BYOK (Bring Your Own Key):** Inside **`AI Engine` → `Bring Your Own Key`**, enter a Groq, Gemini, OpenRouter, Cerebras, or Mistral API key. Keys stay strictly in browser `localStorage`, travel per-request via `X-User-LLM-*` headers, and are never logged or stored on DIA servers.
+
+---
+
 ## Architecture & Repository Structure
 
 ```text
 DIA/
 ├── apps/
-│   ├── api/                 # Modular FastAPI monolith + 6-agent pipeline + security middleware
+│   ├── api/                 # Modular FastAPI monolith + 2-stage consolidated AI pipeline + global canonical cache + multi-provider pool + security middleware
 │   │   ├── app/
 │   │   │   ├── agents/      # Analyzer, Pattern, 3-Stage Solution, Complexity, Explainer, Recommender, VisualTrace, AudioExplainer
 │   │   │   ├── api/         # Auth, Problems, Platforms, OAuth (Google/GitHub/Codeforces), Portfolio
@@ -111,7 +126,7 @@ DIA/
 │   │   │   └── testing/     # Bounded boundary, randomized & differential generators
 │   │   ├── tests/           # Pytest suites (incl. test_security_hardening.py & test_docker_sandbox.py)
 │   │   └── Dockerfile       # Production Render container image
-│   ├── web/                 # Next.js 14 App Router + 3 Themes + Monaco IDE + Browser Workers + Playwright E2E
+│   ├── web/                 # Next.js 16 App Router + 3 Themes + Monaco IDE + Browser Workers + Playwright E2E
 │   ├── runner/              # Single-file Local OS Kernel Companion (dia_local_runner.py)
 │   └── extension/           # Manifest V3 Companion Extension (1-Click Sync, Judge Auto-Fill & AC Watcher)
 ├── .github/workflows/ci.yml # GitHub Actions CI (Frontend Typecheck + Backend Unit/Security Suite)

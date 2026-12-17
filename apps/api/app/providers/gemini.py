@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from app.providers.base import LLMProvider, LLMResponse, LLMError
+from app.providers.base import LLMProvider, LLMResponse, LLMError, parse_retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,7 @@ class GeminiProvider(LLMProvider):
                 provider="gemini",
                 status_code=429,
                 retryable=True,
+                retry_after_seconds=parse_retry_after(resp.headers),
             )
         if resp.status_code >= 500:
             logger.warning(

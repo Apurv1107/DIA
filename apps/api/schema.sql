@@ -294,3 +294,18 @@ CREATE TABLE IF NOT EXISTS revoked_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_revoked_tokens_expires_at ON revoked_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS canonical_analyses (
+    canonical_key VARCHAR(160) PRIMARY KEY,
+    platform VARCHAR(64),
+    problem_identifier VARCHAR(160),
+    prompt_version VARCHAR(32) NOT NULL DEFAULT 'v2',
+    analysis_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    provider VARCHAR(100),
+    model VARCHAR(150),
+    hit_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_canonical_analyses_platform ON canonical_analyses(platform);

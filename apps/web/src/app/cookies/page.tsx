@@ -55,6 +55,12 @@ const STORAGE_AUDIT = [
     purpose: 'Stores your explicit opt-in consent before sending code to the third-party Wandbox cloud compiler.',
     category: 'Functional / Privacy Preference',
   },
+  {
+    key: 'dia_ai_engine_v1',
+    type: 'localStorage',
+    purpose: 'Stores your selected AI reasoning engine (DIA Cloud Pool, Local Ollama/LM Studio model, or browser-only BYOK API key never stored on DIA servers).',
+    category: 'Functional / User Preference',
+  },
 ]
 
 export default function CookiesPage() {

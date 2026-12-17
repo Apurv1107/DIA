@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
@@ -25,6 +25,8 @@ import {
   Sun,
   X,
 } from 'lucide-react'
+import { AiEngineModal } from './AiEngineModal'
+import { getAiEngineConfig, AiEngineMode } from '@/lib/aiEngine'
 
 export function Navbar() {
   const { user, signOut } = useAuth()
@@ -32,6 +34,24 @@ export function Navbar() {
   const pathname = usePathname()
   const router = useRouter()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [aiModalOpen, setAiModalOpen] = useState(false)
+  const [aiMode, setAiMode] = useState<AiEngineMode>('cloud')
+
+  useEffect(() => {
+    setAiMode(getAiEngineConfig().mode)
+    const onOpen = () => setAiModalOpen(true)
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (detail?.mode) setAiMode(detail.mode)
+      else setAiMode(getAiEngineConfig().mode)
+    }
+    window.addEventListener('dia:open-ai-engine', onOpen)
+    window.addEventListener('dia:ai-engine-changed', onChanged)
+    return () => {
+      window.removeEventListener('dia:open-ai-engine', onOpen)
+      window.removeEventListener('dia:ai-engine-changed', onChanged)
+    }
+  }, [])
 
   const authedNavItems = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -141,6 +161,16 @@ export function Navbar() {
           </div>
 
           <div className="hidden md:flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="ai-engine-trigger"
+              onClick={() => setAiModalOpen(true)}
+              title="Configure AI Engine (Cloud Pool / Local Ollama / BYOK)"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--dia-border)] bg-[var(--dia-sub)] text-[11px] font-mono font-semibold text-[var(--dia-fg)] hover:border-[var(--dia-accent)] transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--dia-accent)]" />
+              <span>{aiMode === 'local_ollama' ? 'Local AI' : aiMode === 'byok' ? 'BYOK' : 'AI Engine'}</span>
+            </button>
             {hasSpotlightTourForPath(pathname) && (
               <button
                 type="button"
@@ -229,6 +259,17 @@ export function Navbar() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--dia-border-subtle)]">
             <div className="flex items-center gap-3 text-xs font-mono text-[var(--dia-muted)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false)
+                  setAiModalOpen(true)
+                }}
+                className="inline-flex items-center gap-1 text-[var(--dia-fg)] font-semibold hover:underline"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--dia-accent)]" />
+                <span>{aiMode === 'local_ollama' ? 'Local AI' : aiMode === 'byok' ? 'BYOK' : 'AI Engine'}</span>
+              </button>
               {hasSpotlightTourForPath(pathname) && (
                 <button
                   type="button"
@@ -275,6 +316,7 @@ export function Navbar() {
           </div>
         </div>
       )}
+      <AiEngineModal isOpen={aiModalOpen} onClose={() => setAiModalOpen(false)} />
     </nav>
   )
 }

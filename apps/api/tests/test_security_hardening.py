@@ -766,5 +766,103 @@ def test_no_legacy_supabase_or_permissive_rls_in_repo():
 
     schema_sql = (repo_root / "apps" / "api" / "schema.sql").read_text(encoding="utf-8")
     assert "FOR ALL USING (true)" not in schema_sql
-    for required in ("revoked_tokens", "bug_reports", "platform_connections", "portfolio_public"):
+    for required in ("revoked_tokens", "bug_reports", "platform_connections", "portfolio_public", "canonical_analyses"):
         assert required in schema_sql
+
+
+def test_byok_header_validation_and_import_local_ownership():
+    from app.api.routes import _build_byok_provider
+    from starlette.requests import Request as StarletteRequest
+
+    def _make_req(headers: dict) -> StarletteRequest:
+        raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()]
+        return StarletteRequest({"type": "http", "headers": raw_headers})
+
+    assert _build_byok_provider(_make_req({})) is None
+
+    for bad_headers in (
+        {"X-User-LLM-Provider": "evil-provider", "X-User-LLM-Key": "sk-valid-length-key-123"},
+        {"X-User-LLM-Provider": "groq", "X-User-LLM-Key": "short"},
+    ):
+        with pytest.raises(Exception):
+            _build_byok_provider(_make_req(bad_headers))
+
+    p = _build_byok_provider(
+        _make_req({"X-User-LLM-Provider": "cerebras", "X-User-LLM-Key": "csk-valid-length-12345"})
+    )
+    assert p is not None and p.name == "cerebras"
+
+    # Ownership isolation on /analyses/import-local -> 404 when problem belongs to another user or is absent
+    from unittest.mock import MagicMock
+    from app.api.routes import get_orchestration
+
+    mock_db = MagicMock()
+    mock_db.query.return_value.filter.return_value.first.return_value = None
+
+    def _fake_mock_db():
+        yield mock_db
+
+    RateLimitMiddleware.reset()
+    tok = create_access_token({"sub": "00000000-0000-0000-0000-000000000009", "email": "localiso@example.com"})
+    prev_db = app.dependency_overrides.get(get_db)
+    prev_orch = app.dependency_overrides.get(get_orchestration)
+    app.dependency_overrides[get_db] = _fake_mock_db
+    app.dependency_overrides[get_orchestration] = lambda: MagicMock()
+    try:
+        res = client.post(
+            "/api/v1/problems/00000000-0000-0000-0000-000000000001/analyses/import-local",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={
+                "provider_name": "local-ollama",
+                "model_name": "qwen2.5-coder:7b",
+                "stage1": {
+                    "problem_analysis": {
+                        "objective": "Obj",
+                        "inputs": "In",
+                        "outputs": "Out",
+                        "constraints": [],
+                        "edge_cases": [],
+                        "observations": [],
+                        "difficulty_assessment": "easy",
+                    },
+                    "pattern_detection": {
+                        "primary_pattern": "Hash Map",
+                        "secondary_patterns": [],
+                        "candidate_algorithms": [],
+                        "data_structures": [],
+                        "confidence_score": 0.9,
+                        "reasoning": "R",
+                    },
+                    "recommendations": {},
+                },
+                "stage2": {
+                    "approaches": [],
+                    "complexity": {
+                        "time_complexity": "O(n)",
+                        "space_complexity": "O(n)",
+                        "bottlenecks": [],
+                        "constraint_compatibility": "ok",
+                        "trade_offs": "none",
+                        "optimization_opportunities": [],
+                    },
+                    "explanation": {
+                        "algorithm_explanation": "exp",
+                        "step_by_step": [],
+                        "dry_run": "dr",
+                        "correctness_reasoning": "cr",
+                        "optimization_reasoning": "or",
+                        "real_world_applications": [],
+                    },
+                },
+            },
+        )
+    finally:
+        if prev_db is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = prev_db
+        if prev_orch is None:
+            app.dependency_overrides.pop(get_orchestration, None)
+        else:
+            app.dependency_overrides[get_orchestration] = prev_orch
+    assert res.status_code == 404

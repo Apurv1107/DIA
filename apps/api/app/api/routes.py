@@ -3,15 +3,21 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func, or_
 
 from app.api.deps import DbSession, CurrentUser
+from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.models import Problem, ProblemAnalysis, Solution, LearningRecord, Profile
-from app.providers.base import LLMError
+from app.providers.base import LLMError, LLMProvider
+from app.providers.gemini import GeminiProvider
+from app.providers.groq import GroqProvider
+from app.providers.openrouter import OpenRouterProvider
+from app.providers.openai_compat import OpenAICompatibleProvider
 from app.providers.manager import ProviderManager
+from app.agents.schemas import Stage1StrategyOutput, Stage2SynthesisOutput
 from app.services.orchestration import OrchestrationService
 from app.api.auth_routes import router as auth_router
 from app.api.platform_routes import router as platform_router
@@ -73,6 +79,49 @@ def get_provider_manager() -> ProviderManager:
     return _provider_manager
 
 
+def _build_byok_provider(request: Request) -> Optional[LLMProvider]:
+    """Build a transient per-request LLM provider from BYOK headers without persisting or logging keys."""
+    provider_raw = (request.headers.get("X-User-LLM-Provider") or "").strip().lower()
+    api_key = (request.headers.get("X-User-LLM-Key") or "").strip()
+    model = (request.headers.get("X-User-LLM-Model") or "").strip()
+
+    if not provider_raw and not api_key:
+        return None
+    if not provider_raw or not (10 <= len(api_key) <= 256):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Valid X-User-LLM-Provider and X-User-LLM-Key headers are required for BYOK mode.",
+        )
+
+    if provider_raw == "groq":
+        return GroqProvider(api_key=api_key, model=model or settings.GROQ_MODEL)
+    if provider_raw == "gemini":
+        return GeminiProvider(api_key=api_key, model=model or settings.GEMINI_MODEL)
+    if provider_raw == "openrouter":
+        return OpenRouterProvider(api_key=api_key, model=model or settings.OPENROUTER_MODEL)
+    if provider_raw == "cerebras":
+        default_cerebras = (settings.CEREBRAS_MODELS.split(",")[0].strip() if settings.CEREBRAS_MODELS else "llama-3.3-70b")
+        return OpenAICompatibleProvider(
+            provider_name="cerebras",
+            base_url="https://api.cerebras.ai/v1",
+            api_key=api_key,
+            model=model or default_cerebras,
+        )
+    if provider_raw == "mistral":
+        default_mistral = (settings.MISTRAL_MODELS.split(",")[0].strip() if settings.MISTRAL_MODELS else "mistral-small-latest")
+        return OpenAICompatibleProvider(
+            provider_name="mistral",
+            base_url="https://api.mistral.ai/v1",
+            api_key=api_key,
+            model=model or default_mistral,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Unsupported X-User-LLM-Provider. Choose groq, gemini, openrouter, cerebras, or mistral.",
+    )
+
+
 # ============================================
 # Auth / Me
 # ============================================
@@ -83,6 +132,20 @@ async def get_current_user(current_user: CurrentUser, db: DbSession):
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return {"id": str(profile.id), "email": profile.email, "full_name": profile.full_name}
+
+
+@router.get("/ai/providers/status", response_model=Dict[str, Any])
+def get_ai_providers_status(
+    current_user: CurrentUser,
+    pm: ProviderManager = Depends(get_provider_manager),
+):
+    """Return non-secret operational status across configured AI provider/model slots."""
+    slots = pm.get_status()
+    return {
+        "slots": slots,
+        "available_count": sum(1 for s in slots if s.get("available")),
+        "total_count": len(slots),
+    }
 
 
 # ============================================
@@ -266,11 +329,14 @@ async def analyze_problem_full(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    provider_override = _build_byok_provider(request)
+
     try:
         result = await orchestration.analyze_problem(
             user_id=current_user,
             problem_id=problem_id,
             force_refresh=force,
+            provider_override=provider_override,
         )
         return result
     except ValueError as e:
@@ -323,12 +389,15 @@ async def visualize_problem_algorithm(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    provider_override = _build_byok_provider(request)
+
     try:
         return await orchestration.generate_visual_trace(
             user_id=current_user,
             problem_id=problem_id,
             custom_input=payload.custom_input,
             force_refresh=payload.force,
+            provider_override=provider_override,
         )
     except LLMError as e:
         logging.getLogger(__name__).warning("Visual simulation LLM failure (%s): %s", e.provider, e)
@@ -368,11 +437,14 @@ async def generate_problem_audio_explainer(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    provider_override = _build_byok_provider(request)
+
     try:
         return await orchestration.generate_audio_explainer(
             user_id=current_user,
             problem_id=problem_id,
             force_refresh=force,
+            provider_override=provider_override,
         )
     except LLMError as e:
         logging.getLogger(__name__).warning("Audio explainer LLM failure (%s): %s", e.provider, e)
@@ -660,8 +732,10 @@ async def review_user_code(
     if not problem:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
 
+    provider_override = _build_byok_provider(request)
+
     review = _static_code_review(payload.language, payload.source_code, problem.title)
-    if _provider_manager is not None:
+    if _provider_manager is not None or provider_override is not None:
         try:
             prompt = (
                 f"{CODE_REVIEW_SYSTEM_PROMPT}\n\n"
@@ -670,7 +744,14 @@ async def review_user_code(
                 "warnings (list[str] max 3), optimization_tips (list[str] max 3). "
                 f"Code:\n{payload.source_code[:4000]}"
             )
-            llm_res = await _provider_manager.generate_with_fallback(prompt=prompt)
+            if _provider_manager is not None:
+                llm_res = await _provider_manager.generate_with_fallback(
+                    prompt=prompt,
+                    tier="fast",
+                    provider_override=provider_override,
+                )
+            else:
+                llm_res = await provider_override.generate(prompt=prompt)  # type: ignore[union-attr]
             import json as _json
             from app.agents.json_utils import strip_llm_wrappers
             parsed = _json.loads(strip_llm_wrappers(llm_res.content))
@@ -685,6 +766,53 @@ async def review_user_code(
         except Exception as exc:
             _logger.warning("AI Code Review provider generation failed: %s", exc, exc_info=True)
     return review
+
+
+class LocalAnalysisImportRequest(BaseModel):
+    stage1: Stage1StrategyOutput
+    stage2: Stage2SynthesisOutput
+    provider_name: str = Field(default="local-ollama", max_length=64)
+    model_name: str = Field(default="local", max_length=128)
+
+
+@router.post(
+    "/problems/{problem_id}/analyses/import-local",
+    response_model=Dict[str, Any],
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("20/minute")
+async def import_local_problem_analysis(
+    request: Request,
+    problem_id: UUID,
+    payload: LocalAnalysisImportRequest,
+    current_user: CurrentUser,
+    db: DbSession,
+    orchestration: OrchestrationService = Depends(get_orchestration),
+):
+    """Persist structured problem analysis generated locally via Ollama or LM Studio on the user's machine."""
+    problem = (
+        db.query(Problem)
+        .filter(Problem.id == problem_id, Problem.user_id == current_user)
+        .first()
+    )
+    if not problem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
+
+    try:
+        return await orchestration.persist_local_analysis(
+            user_id=current_user,
+            problem_id=problem_id,
+            stage1=payload.stage1,
+            stage2=payload.stage2,
+            provider_name=payload.provider_name,
+            model_name=payload.model_name,
+        )
+    except ValueError as exc:
+        _logger.warning("Local analysis import validation error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid local analysis payload.",
+        )
 
 
 # ============================================

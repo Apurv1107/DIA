@@ -8,7 +8,8 @@ import { AuthGate } from '@/components/AuthGate'
 import { Button } from '@/components/Button'
 import { MotionCard } from '@/components/MotionCard'
 import { BlurredSolutionExplorer } from '@/components/BlurredSolutionExplorer'
-import { post } from '@/lib/api'
+import { get, post } from '@/lib/api'
+import { getAiEngineConfig, runLocalProblemAnalysis } from '@/lib/aiEngine'
 import { Solution } from '@/types'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowRight, RefreshCw, Sparkles } from 'lucide-react'
@@ -38,6 +39,13 @@ function AnalyzeContent() {
     setLoading(true)
     setError('')
     try {
+      const aiConfig = getAiEngineConfig()
+      if (aiConfig.mode === 'local_ollama') {
+        const problemData = await get<any>(`/api/v1/problems/${problemId}`)
+        const data = await runLocalProblemAnalysis(problemId, problemData, aiConfig)
+        setResult(data)
+        return
+      }
       const query = forceRefresh ? '?force=true' : ''
       const data = await post(`/api/v1/problems/${problemId}/analyze-full${query}`, {})
       setResult(data)
@@ -84,9 +92,16 @@ function AnalyzeContent() {
           <MotionCard className="text-center p-8 border-rose-500/40 rounded-2xl max-w-lg">
             <h2 className="text-rose-400 font-bold text-lg mb-2">Analysis Failed</h2>
             <p className="text-rose-300 text-sm mb-6">{error}</p>
-            <div className="flex justify-center gap-3">
+            <div className="flex flex-wrap justify-center gap-3">
               <Button variant="outline" href={`/problems/${problemId}`}>
                 Back to Problem
+              </Button>
+              <Button
+                variant="outline"
+                data-testid="switch-ai-engine-error-btn"
+                onClick={() => window.dispatchEvent(new CustomEvent('dia:open-ai-engine'))}
+              >
+                Switch to Local AI / BYOK
               </Button>
               <Button variant="primary" onClick={() => runAnalysis(true)}>
                 <RefreshCw className="w-3.5 h-3.5" />

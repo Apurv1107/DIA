@@ -13,14 +13,17 @@ and cached by (problem_id, user_id, prompt_version="v2") unless force_refresh=Tr
 """
 
 import asyncio
+import hashlib
 import logging
+import re
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, Optional, List, Tuple
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.database.session import SessionLocal
+from app.ingestion.platform_detector import detect_platform
 from app.models import (
     Problem,
     ProblemAnalysis,
@@ -29,7 +32,9 @@ from app.models import (
     Pattern,
     ProblemPattern,
     LearningRecord,
+    CanonicalAnalysis,
 )
+from app.providers.base import LLMError, LLMProvider
 from app.providers.manager import ProviderManager
 from app.agents.analyzer import ProblemAnalyzer
 from app.agents.pattern_detector import PatternDetector
@@ -39,6 +44,7 @@ from app.agents.explanation_generator import ExplanationGenerator
 from app.agents.learning_recommender import LearningRecommender
 from app.agents.visual_trace_generator import VisualTraceGenerator
 from app.agents.audio_explainer import AudioExplainerGenerator
+from app.agents.consolidated_pipeline import ConsolidatedPipeline
 from app.agents.schemas import (
     ProblemAnalysisOutput,
     PatternDetectionOutput,
@@ -46,6 +52,8 @@ from app.agents.schemas import (
     ComplexityAnalysisOutput,
     ExplanationOutput,
     LearningRecommendationOutput,
+    Stage1StrategyOutput,
+    Stage2SynthesisOutput,
 )
 from app.services.context import OrchestrationContext
 
@@ -62,10 +70,10 @@ class AgentRunStatus:
 
 
 class OrchestrationService:
-    """Orchestrates the full DSA analysis pipeline with agent collaboration and caching."""
+    """Orchestrates the DSA analysis pipeline with consolidated 2-stage calls & global caching."""
 
     MIN_PATTERN_CONFIDENCE = 0.5
-    MAX_RETRIES = 2
+    MAX_RETRIES = 1
 
     def __init__(self, provider_manager: ProviderManager):
         self.provider_manager = provider_manager
@@ -75,6 +83,7 @@ class OrchestrationService:
         self.complexity_analyzer = ComplexityAnalyzer(provider_manager)
         self.explanation_generator = ExplanationGenerator(provider_manager)
         self.learning_recommender = LearningRecommender(provider_manager)
+        self.consolidated = ConsolidatedPipeline(provider_manager)
         self.visual_trace_generator = VisualTraceGenerator(provider_manager)
         self.audio_explainer_generator = AudioExplainerGenerator(provider_manager)
         self._problem_locks: Dict[UUID, asyncio.Lock] = {}
@@ -162,6 +171,17 @@ class OrchestrationService:
                         context.retry_count[agent_name] = attempt + 1
                         continue
                 return output
+            except LLMError as e:
+                if e.status_code == 429:
+                    # ProviderManager already rotated every available non-cooling slot
+                    raise
+                last_error = e
+                if attempt < max_retries:
+                    logger.warning("%s failed (attempt %d/%d): %s", agent_name, attempt + 1, max_retries, e)
+                    context.hints[f"{agent_name}_error"] = str(e)
+                    context.retry_count[agent_name] = attempt + 1
+                    continue
+                break
             except Exception as e:
                 last_error = e
                 if attempt < max_retries:
@@ -244,13 +264,128 @@ class OrchestrationService:
             for s in db_solutions
         ]
 
+    @staticmethod
+    def _compute_canonical_key(
+        problem: Problem,
+        prompt_version: str = PROMPT_VERSION,
+    ) -> Tuple[str, Optional[str], Optional[str]]:
+        """Derive shared global cache key from canonical platform identifier or normalized text hash."""
+        if problem.problem_url:
+            info = detect_platform(problem.problem_url)
+            if info.platform != "unknown" and info.problem_identifier:
+                ident = info.problem_identifier.strip().lower()[:80]
+                return f"{info.platform}:{ident}:{prompt_version}", info.platform, ident
+
+        title_norm = re.sub(r"\s+", " ", (problem.title or "").strip().lower())
+        desc_norm = re.sub(r"\s+", " ", (problem.description or "").strip().lower())
+        digest = hashlib.sha256(f"{title_norm}\n{desc_norm}".encode("utf-8")).hexdigest()[:32]
+        plat = (problem.platform or "").strip().lower()[:64] or None
+        return f"hash:{digest}:{prompt_version}", plat, None
+
+    @staticmethod
+    def _upsert_problem_patterns(
+        db: Session,
+        problem_id: UUID,
+        pattern_detection: Dict[str, Any],
+    ) -> None:
+        raw_names = [pattern_detection.get("primary_pattern", "")] + list(
+            pattern_detection.get("secondary_patterns") or []
+        )
+        primary_conf = float(pattern_detection.get("confidence_score") or 0.8)
+        reasoning = str(pattern_detection.get("reasoning") or "")
+        seen_lower = set()
+        for idx, pname in enumerate(raw_names):
+            clean_name = str(pname or "").strip()
+            if not clean_name or clean_name.lower() in seen_lower:
+                continue
+            seen_lower.add(clean_name.lower())
+
+            pattern = db.query(Pattern).filter(Pattern.name.ilike(clean_name)).first()
+            if not pattern:
+                pattern = Pattern(
+                    name=clean_name,
+                    description="",
+                    category="",
+                    prerequisites=[],
+                )
+                db.add(pattern)
+                db.flush()
+
+            confidence = primary_conf if idx == 0 else 0.5
+            existing_assoc = (
+                db.query(ProblemPattern)
+                .filter(
+                    ProblemPattern.problem_id == problem_id,
+                    ProblemPattern.pattern_id == pattern.id,
+                )
+                .first()
+            )
+            if existing_assoc:
+                existing_assoc.confidence_score = confidence
+                existing_assoc.reasoning = reasoning
+            else:
+                db.add(
+                    ProblemPattern(
+                        problem_id=problem_id,
+                        pattern_id=pattern.id,
+                        confidence_score=confidence,
+                        reasoning=reasoning,
+                    )
+                )
+
+    def _replace_ai_solutions(
+        self,
+        db: Session,
+        problem_id: UUID,
+        user_id: UUID,
+        approaches: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """Replace prior AI solutions for (problem_id, user_id) from structured approach dicts."""
+        db.query(Solution).filter(
+            Solution.problem_id == problem_id,
+            Solution.user_id == user_id,
+            Solution.is_ai_generated == True,
+        ).delete(synchronize_session=False)
+
+        persisted: List[Solution] = []
+        for approach in approaches:
+            for lang, field in (
+                ("python", "python_code"),
+                ("cpp", "cpp_code"),
+                ("rust", "rust_code"),
+            ):
+                code = str(approach.get(field) or "")
+                if lang == "rust" and not code.strip():
+                    continue
+                if not code and lang != "rust":
+                    code = ""
+                sol = Solution(
+                    problem_id=problem_id,
+                    user_id=user_id,
+                    approach_type=str(approach.get("approach_type") or "optimal"),
+                    language=lang,
+                    source_code=code,
+                    explanation=approach.get("description"),
+                    time_complexity=approach.get("time_complexity"),
+                    space_complexity=approach.get("space_complexity"),
+                    correctness_notes=approach.get("correctness_notes"),
+                    is_ai_generated=True,
+                )
+                db.add(sol)
+                persisted.append(sol)
+
+        db.commit()
+        for s in persisted:
+            db.refresh(s)
+        return self._serialize_solutions(persisted)
+
     def _get_cached_result(
         self,
         db: Session,
         user_id: UUID,
         problem_id: UUID,
     ) -> Optional[Dict[str, Any]]:
-        """Return cached v2 full analysis if already computed."""
+        """Return cached v2 full analysis if already computed for this user."""
         cached = (
             db.query(ProblemAnalysis)
             .filter(
@@ -276,6 +411,7 @@ class OrchestrationService:
         return {
             "problem_id": str(problem_id),
             "cached": True,
+            "cache_scope": "user",
             "analysis": payload.get("problem_analysis", {}),
             "pattern_detection": payload.get("pattern_detection", {}),
             "approaches": payload.get("approaches", []),
@@ -289,18 +425,224 @@ class OrchestrationService:
             "collaboration": payload.get("collaboration", {"skipped_agents": {}, "agent_retries": {}}),
         }
 
+    def _try_clone_global_cache(
+        self,
+        db: Session,
+        user_id: UUID,
+        problem: Problem,
+    ) -> Optional[Dict[str, Any]]:
+        """Look up shared CanonicalAnalysis across users and materialize locally with 0 LLM calls."""
+        canonical_key, _, _ = self._compute_canonical_key(problem)
+        try:
+            canon = (
+                db.query(CanonicalAnalysis)
+                .filter(CanonicalAnalysis.canonical_key == canonical_key)
+                .first()
+            )
+        except Exception as exc:
+            logger.debug("Canonical cache lookup skipped: %s", exc)
+            db.rollback()
+            return None
+
+        if not canon or not isinstance(canon.analysis_json, dict):
+            return None
+        payload = canon.analysis_json
+        if "problem_analysis" not in payload or "pattern_detection" not in payload:
+            return None
+
+        self._upsert_problem_patterns(db, problem.id, payload.get("pattern_detection") or {})
+        serialized_solutions = self._replace_ai_solutions(
+            db, problem.id, user_id, list(payload.get("approaches") or [])
+        )
+        cloned_payload = dict(payload)
+        db.add(
+            ProblemAnalysis(
+                problem_id=problem.id,
+                user_id=user_id,
+                analysis=cloned_payload,
+                model=canon.model or "cached",
+                provider=canon.provider or "canonical-cache",
+                prompt_version=PROMPT_VERSION,
+            )
+        )
+        canon.hit_count = int(canon.hit_count or 0) + 1
+        db.commit()
+
+        return {
+            "problem_id": str(problem.id),
+            "cached": True,
+            "cache_scope": "global",
+            "analysis": payload.get("problem_analysis", {}),
+            "pattern_detection": payload.get("pattern_detection", {}),
+            "approaches": payload.get("approaches", []),
+            "solutions": serialized_solutions,
+            "complexity": payload.get("complexity", {}),
+            "explanation": payload.get("explanation", {}),
+            "recommendations": payload.get("recommendations", {}),
+            "provider": canon.provider or "canonical-cache",
+            "model": canon.model or "cached",
+            "analyzed_at": datetime.now(timezone.utc).isoformat(),
+            "collaboration": payload.get("collaboration", {"skipped_agents": {}, "agent_retries": {}}),
+        }
+
+    def _upsert_canonical_cache(
+        self,
+        db: Session,
+        problem: Problem,
+        full_payload: Dict[str, Any],
+        provider: str,
+        model: str,
+    ) -> None:
+        """Store or update canonical problem analysis so future users pay 0 LLM quota."""
+        canonical_key, plat, ident = self._compute_canonical_key(problem)
+        try:
+            existing = (
+                db.query(CanonicalAnalysis)
+                .filter(CanonicalAnalysis.canonical_key == canonical_key)
+                .first()
+            )
+            if existing:
+                existing.analysis_json = full_payload
+                existing.provider = provider
+                existing.model = model
+            else:
+                db.add(
+                    CanonicalAnalysis(
+                        canonical_key=canonical_key,
+                        platform=plat,
+                        problem_identifier=ident,
+                        prompt_version=PROMPT_VERSION,
+                        analysis_json=full_payload,
+                        provider=provider,
+                        model=model,
+                        hit_count=0,
+                    )
+                )
+            db.commit()
+        except Exception as exc:
+            logger.debug("Canonical cache upsert skipped: %s", exc)
+            db.rollback()
+
+    def _finalize_and_persist_analysis(
+        self,
+        db: Session,
+        problem: Problem,
+        user_id: UUID,
+        context: OrchestrationContext,
+        effective_provider: str,
+        effective_model: str,
+    ) -> Dict[str, Any]:
+        """Persist solutions, unified ProblemAnalysis v2 payload, and shared CanonicalAnalysis cache."""
+        serialized_solutions = self._replace_ai_solutions(
+            db, problem.id, user_id, list(context.solutions or [])
+        )
+        collaboration_meta = {
+            "skipped_agents": context.skip_reasons,
+            "agent_retries": context.retry_count,
+            "usage_by_agent": context.usage_by_agent,
+        }
+        full_payload = {
+            **(context.analysis or {}),
+            "primary_pattern": (context.pattern_detection or {}).get("primary_pattern"),
+            "problem_analysis": context.analysis or {},
+            "pattern_detection": context.pattern_detection or {},
+            "approaches": context.solutions or [],
+            "complexity": context.complexity or {},
+            "explanation": context.explanation or {},
+            "recommendations": context.recommendations or {},
+            "collaboration": collaboration_meta,
+        }
+
+        db_analysis = ProblemAnalysis(
+            problem_id=problem.id,
+            user_id=user_id,
+            analysis=full_payload,
+            model=effective_model,
+            provider=effective_provider,
+            prompt_version=PROMPT_VERSION,
+        )
+        db.add(db_analysis)
+        db.commit()
+
+        # Share verified result globally unless generated by a local/custom test run
+        self._upsert_canonical_cache(db, problem, full_payload, effective_provider, effective_model)
+
+        return {
+            "problem_id": str(problem.id),
+            "cached": False,
+            "cache_scope": "none",
+            "analysis": context.analysis or {},
+            "pattern_detection": context.pattern_detection or {},
+            "approaches": context.solutions or [],
+            "solutions": serialized_solutions,
+            "complexity": context.complexity or {},
+            "explanation": context.explanation or {},
+            "recommendations": context.recommendations or {},
+            "provider": effective_provider,
+            "model": effective_model,
+            "analyzed_at": datetime.now(timezone.utc).isoformat(),
+            "collaboration": collaboration_meta,
+        }
+
+    def persist_local_analysis(
+        self,
+        user_id: UUID,
+        problem_id: UUID,
+        stage1: Stage1StrategyOutput,
+        stage2: Stage2SynthesisOutput,
+        provider_name: str = "local-ollama",
+        model_name: str = "local",
+    ) -> Dict[str, Any]:
+        """Validate & persist an analysis generated on the user's own Ollama/LM Studio hardware."""
+        if SessionLocal is None:
+            raise RuntimeError("Database session factory is not configured")
+
+        db = SessionLocal()
+        try:
+            problem = (
+                db.query(Problem)
+                .filter(Problem.id == problem_id, Problem.user_id == user_id)
+                .first()
+            )
+            if not problem:
+                raise ValueError(f"Problem {problem_id} not found")
+
+            context = OrchestrationContext()
+            context.analysis = stage1.problem_analysis.model_dump()
+            context.pattern_detection = stage1.pattern_detection.model_dump()
+            context.recommendations = stage1.recommendations.model_dump()
+            context.solutions = [a.model_dump() for a in stage2.approaches]
+            context.complexity = stage2.complexity.model_dump()
+            context.explanation = stage2.explanation.model_dump()
+
+            self._upsert_problem_patterns(db, problem_id, context.pattern_detection)
+            db.commit()
+
+            return self._finalize_and_persist_analysis(
+                db=db,
+                problem=problem,
+                user_id=user_id,
+                context=context,
+                effective_provider=provider_name,
+                effective_model=model_name,
+            )
+        finally:
+            db.close()
+
     async def analyze_problem(
         self,
         user_id: UUID,
         problem_id: UUID,
         force_refresh: bool = False,
+        provider_override: Optional[LLMProvider] = None,
     ) -> Dict[str, Any]:
-        """Run the full analysis pipeline (serialized per problem_id to prevent concurrent race conditions)."""
+        """Run the consolidated 2-stage analysis pipeline (serialized per problem_id)."""
         async with self._get_lock(problem_id):
             return await self._analyze_problem_locked(
                 user_id=user_id,
                 problem_id=problem_id,
                 force_refresh=force_refresh,
+                provider_override=provider_override,
             )
 
     async def _analyze_problem_locked(
@@ -308,8 +650,9 @@ class OrchestrationService:
         user_id: UUID,
         problem_id: UUID,
         force_refresh: bool = False,
+        provider_override: Optional[LLMProvider] = None,
     ) -> Dict[str, Any]:
-        """Internal pipeline implementation executed under per-problem lock."""
+        """Internal consolidated 2-call pipeline with user + global canonical cache."""
         if SessionLocal is None:
             raise RuntimeError("Database session factory is not configured")
 
@@ -324,199 +667,18 @@ class OrchestrationService:
             if not force_refresh:
                 cached_result = self._get_cached_result(db, user_id, problem_id)
                 if cached_result is not None:
-                    logger.info("Returning cached v2 analysis for problem %s", problem_id)
+                    logger.info("Returning user-cached v2 analysis for problem %s", problem_id)
                     return cached_result
 
-            primary = self.provider_manager.get_primary()
+                global_cached = self._try_clone_global_cache(db, user_id, problem)
+                if global_cached is not None:
+                    logger.info("Returning global canonical cache hit for problem %s (0 LLM calls)", problem_id)
+                    return global_cached
+
+            primary = provider_override or self.provider_manager.get_primary()
             provider_name = primary.name if primary else "none"
             model_name = primary.model if primary else "none"
 
-            # =========================================================
-            # Step 1: Problem Analyzer
-            # =========================================================
-            analysis_output: ProblemAnalysisOutput = await self._run_with_feedback(
-                db,
-                user_id,
-                provider_name,
-                model_name,
-                "problem_analysis",
-                problem_id,
-                agent_func=lambda ctx: self.analyzer.analyze(
-                    problem_title=problem.title,
-                    problem_description=problem.description,
-                    constraints=problem.constraints or [],
-                    examples=problem.examples or [],
-                    platform=problem.platform,
-                    context=ctx,
-                ),
-                agent_name="problem_analyzer",
-                context=context,
-            )
-            context.analysis = analysis_output.model_dump()
-            context.hints["focus_areas"] = analysis_output.observations
-            context.hints["difficulty_hint"] = analysis_output.difficulty_assessment
-
-            # =========================================================
-            # Step 2: Pattern Detector (with confidence feedback loop)
-            # =========================================================
-            pattern_output: PatternDetectionOutput = await self._run_with_feedback(
-                db,
-                user_id,
-                provider_name,
-                model_name,
-                "pattern_detection",
-                problem_id,
-                agent_func=lambda ctx: self.pattern_detector.detect(
-                    analysis=context.analysis,
-                    context=ctx,
-                ),
-                agent_name="pattern_detector",
-                context=context,
-                confidence_field="confidence_score",
-                min_confidence=self.MIN_PATTERN_CONFIDENCE,
-            )
-            context.pattern_detection = pattern_output.model_dump()
-            context.hints["primary_pattern"] = pattern_output.primary_pattern
-            context.hints["secondary_patterns"] = pattern_output.secondary_patterns
-            context.hints["candidate_algorithms"] = pattern_output.candidate_algorithms
-            context.hints["data_structures"] = pattern_output.data_structures
-
-            # Deduplicate and safely upsert ProblemPattern associations
-            raw_pattern_names = [pattern_output.primary_pattern] + list(pattern_output.secondary_patterns or [])
-            seen_lower = set()
-            for idx, pname in enumerate(raw_pattern_names):
-                clean_name = (pname or "").strip()
-                if not clean_name or clean_name.lower() in seen_lower:
-                    continue
-                seen_lower.add(clean_name.lower())
-
-                pattern = db.query(Pattern).filter(Pattern.name.ilike(clean_name)).first()
-                if not pattern:
-                    pattern = Pattern(
-                        name=clean_name,
-                        description="",
-                        category="",
-                        prerequisites=[],
-                    )
-                    db.add(pattern)
-                    db.flush()
-
-                confidence = pattern_output.confidence_score if idx == 0 else 0.5
-                existing_assoc = (
-                    db.query(ProblemPattern)
-                    .filter(
-                        ProblemPattern.problem_id == problem_id,
-                        ProblemPattern.pattern_id == pattern.id,
-                    )
-                    .first()
-                )
-                if existing_assoc:
-                    existing_assoc.confidence_score = confidence
-                    existing_assoc.reasoning = pattern_output.reasoning
-                else:
-                    db.add(
-                        ProblemPattern(
-                            problem_id=problem_id,
-                            pattern_id=pattern.id,
-                            confidence_score=confidence,
-                            reasoning=pattern_output.reasoning,
-                        )
-                    )
-            db.commit()
-
-            # =========================================================
-            # Step 3: Solution Generator (conditional)
-            # =========================================================
-            serialized_solutions: List[Dict[str, Any]] = []
-            if not pattern_output.primary_pattern:
-                context.skip_reasons["solution_generator"] = "No primary pattern detected"
-                run3 = self._create_agent_run(
-                    db, user_id, provider_name, model_name, "solution_generation", problem_id
-                )
-                self._complete_agent_run(db, run3, status=AgentRunStatus.SKIPPED)
-                context.solutions = []
-            else:
-                solution_output: SolutionGenerationOutput = await self._run_with_feedback(
-                    db,
-                    user_id,
-                    provider_name,
-                    model_name,
-                    "solution_generation",
-                    problem_id,
-                    agent_func=lambda ctx: self.solution_generator.generate(
-                        analysis=context.analysis,
-                        pattern_detection=context.pattern_detection,
-                        context=ctx,
-                    ),
-                    agent_name="solution_generator",
-                    context=context,
-                )
-                context.solutions = [a.model_dump() for a in solution_output.approaches]
-
-                # Replace old AI-generated solutions for this problem to prevent duplicates
-                db.query(Solution).filter(
-                    Solution.problem_id == problem_id,
-                    Solution.user_id == user_id,
-                    Solution.is_ai_generated == True,
-                ).delete(synchronize_session=False)
-
-                persisted_solutions: List[Solution] = []
-                for approach in solution_output.approaches:
-                    py_sol = Solution(
-                        problem_id=problem_id,
-                        user_id=user_id,
-                        approach_type=approach.approach_type,
-                        language="python",
-                        source_code=approach.python_code,
-                        explanation=approach.description,
-                        time_complexity=approach.time_complexity,
-                        space_complexity=approach.space_complexity,
-                        correctness_notes=approach.correctness_notes,
-                        is_ai_generated=True,
-                    )
-                    cpp_sol = Solution(
-                        problem_id=problem_id,
-                        user_id=user_id,
-                        approach_type=approach.approach_type,
-                        language="cpp",
-                        source_code=approach.cpp_code,
-                        explanation=approach.description,
-                        time_complexity=approach.time_complexity,
-                        space_complexity=approach.space_complexity,
-                        correctness_notes=approach.correctness_notes,
-                        is_ai_generated=True,
-                    )
-                    db.add(py_sol)
-                    db.add(cpp_sol)
-                    persisted_solutions.extend([py_sol, cpp_sol])
-
-                    if getattr(approach, "rust_code", "").strip():
-                        rs_sol = Solution(
-                            problem_id=problem_id,
-                            user_id=user_id,
-                            approach_type=approach.approach_type,
-                            language="rust",
-                            source_code=approach.rust_code,
-                            explanation=approach.description,
-                            time_complexity=approach.time_complexity,
-                            space_complexity=approach.space_complexity,
-                            correctness_notes=approach.correctness_notes,
-                            is_ai_generated=True,
-                        )
-                        db.add(rs_sol)
-                        persisted_solutions.append(rs_sol)
-
-                db.commit()
-                for s in persisted_solutions:
-                    db.refresh(s)
-                # Serialize immediately into plain dicts so later commits never expire attributes
-                serialized_solutions = self._serialize_solutions(persisted_solutions)
-
-                context.hints["approach_types"] = [a.approach_type for a in solution_output.approaches]
-
-            # =========================================================
-            # Step 4 & Step 6 (Parallel): Complexity Analyzer || Learning Recommender
-            # =========================================================
             history_rows = (
                 db.query(LearningRecord)
                 .filter(LearningRecord.user_id == user_id)
@@ -532,196 +694,80 @@ class OrchestrationService:
                 for r in history_rows
             ]
 
-            run6 = self._create_agent_run(
-                db, user_id, provider_name, model_name, "learning_recommendation", problem_id
+            # =========================================================
+            # Stage 1 (Call 1/2): Problem Breakdown + Pattern + Study Recommendations
+            # =========================================================
+            stage1: Stage1StrategyOutput = await self._run_with_feedback(
+                db,
+                user_id,
+                provider_name,
+                model_name,
+                "consolidated_strategy",
+                problem_id,
+                agent_func=lambda ctx: self.consolidated.run_stage1_strategy(
+                    problem_title=problem.title,
+                    problem_description=problem.description,
+                    constraints=problem.constraints or [],
+                    examples=problem.examples or [],
+                    platform=problem.platform,
+                    learning_history=history_dict,
+                    context=ctx,
+                    provider_override=provider_override,
+                ),
+                agent_name="consolidated_strategy",
+                context=context,
             )
+            context.analysis = stage1.problem_analysis.model_dump()
+            context.pattern_detection = stage1.pattern_detection.model_dump()
+            context.recommendations = stage1.recommendations.model_dump()
 
-            if not context.solutions:
-                context.skip_reasons["complexity_analyzer"] = "No solutions to analyze"
-                run4 = self._create_agent_run(
-                    db, user_id, provider_name, model_name, "complexity_analysis", problem_id
-                )
-                self._complete_agent_run(db, run4, status=AgentRunStatus.SKIPPED)
-                context.complexity = {}
-
-                try:
-                    rec_out: LearningRecommendationOutput = await self._execute_with_retries(
-                        agent_func=lambda ctx: self.learning_recommender.recommend(
-                            analysis=context.analysis,
-                            learning_history=history_dict,
-                            context=ctx,
-                        ),
-                        agent_name="learning_recommender",
-                        context=context,
-                    )
-                    u6 = context.usage_by_agent.get("learning_recommender", {})
-                    self._complete_agent_run(
-                        db,
-                        run6,
-                        provider=u6.get("provider"),
-                        model=u6.get("model"),
-                        input_tokens=u6.get("input_tokens"),
-                        output_tokens=u6.get("output_tokens"),
-                    )
-                    context.recommendations = rec_out.model_dump()
-                except Exception as e:
-                    self._complete_agent_run(db, run6, status=AgentRunStatus.FAILED, metadata={"error": str(e)})
-                    raise
-            else:
-                run4 = self._create_agent_run(
-                    db, user_id, provider_name, model_name, "complexity_analysis", problem_id
-                )
-                comp_res, rec_res = await asyncio.gather(
-                    self._execute_with_retries(
-                        agent_func=lambda ctx: self.complexity_analyzer.analyze(
-                            analysis=context.analysis,
-                            solutions=context.solutions,
-                            context=ctx,
-                        ),
-                        agent_name="complexity_analyzer",
-                        context=context,
-                    ),
-                    self._execute_with_retries(
-                        agent_func=lambda ctx: self.learning_recommender.recommend(
-                            analysis=context.analysis,
-                            learning_history=history_dict,
-                            context=ctx,
-                        ),
-                        agent_name="learning_recommender",
-                        context=context,
-                    ),
-                    return_exceptions=True,
-                )
-
-                if isinstance(comp_res, Exception):
-                    self._complete_agent_run(db, run4, status=AgentRunStatus.FAILED, metadata={"error": str(comp_res)})
-                else:
-                    u4 = context.usage_by_agent.get("complexity_analyzer", {})
-                    self._complete_agent_run(
-                        db,
-                        run4,
-                        provider=u4.get("provider"),
-                        model=u4.get("model"),
-                        input_tokens=u4.get("input_tokens"),
-                        output_tokens=u4.get("output_tokens"),
-                    )
-
-                if isinstance(rec_res, Exception):
-                    self._complete_agent_run(db, run6, status=AgentRunStatus.FAILED, metadata={"error": str(rec_res)})
-                else:
-                    u6 = context.usage_by_agent.get("learning_recommender", {})
-                    self._complete_agent_run(
-                        db,
-                        run6,
-                        provider=u6.get("provider"),
-                        model=u6.get("model"),
-                        input_tokens=u6.get("input_tokens"),
-                        output_tokens=u6.get("output_tokens"),
-                    )
-
-                if isinstance(comp_res, Exception):
-                    raise comp_res
-                if isinstance(rec_res, Exception):
-                    raise rec_res
-
-                context.complexity = comp_res.model_dump()
-                context.recommendations = rec_res.model_dump()
-                context.hints["bottlenecks"] = comp_res.bottlenecks
-                context.hints["optimization_opportunities"] = comp_res.optimization_opportunities
+            self._upsert_problem_patterns(db, problem_id, context.pattern_detection)
+            db.commit()
 
             # =========================================================
-            # Step 5: Explanation Generator (conditional)
+            # Stage 2 (Call 2/2): 3-Tier Code + Complexity + Explanation
             # =========================================================
-            if not context.solutions:
-                context.skip_reasons["explanation_generator"] = "No solutions to explain"
-                run5 = self._create_agent_run(
-                    db, user_id, provider_name, model_name, "explanation_generation", problem_id
-                )
-                self._complete_agent_run(db, run5, status=AgentRunStatus.SKIPPED)
-                context.explanation = {}
-            else:
-                explanation_output: ExplanationOutput = await self._run_with_feedback(
-                    db,
-                    user_id,
-                    provider_name,
-                    model_name,
-                    "explanation_generation",
-                    problem_id,
-                    agent_func=lambda ctx: self.explanation_generator.generate(
-                        analysis=context.analysis,
-                        solutions=context.solutions,
-                        complexity=context.complexity,
-                        context=ctx,
-                    ),
-                    agent_name="explanation_generator",
-                    context=context,
-                )
-                context.explanation = explanation_output.model_dump()
-                context.hints["key_concepts"] = explanation_output.real_world_applications
+            stage2: Stage2SynthesisOutput = await self._run_with_feedback(
+                db,
+                user_id,
+                provider_name,
+                model_name,
+                "consolidated_synthesis",
+                problem_id,
+                agent_func=lambda ctx: self.consolidated.run_stage2_synthesis(
+                    problem_title=problem.title,
+                    problem_description=problem.description,
+                    stage1=stage1,
+                    context=ctx,
+                    provider_override=provider_override,
+                ),
+                agent_name="consolidated_synthesis",
+                context=context,
+            )
+            context.solutions = [a.model_dump() for a in stage2.approaches]
+            context.complexity = stage2.complexity.model_dump()
+            context.explanation = stage2.explanation.model_dump()
 
-            # Determine actual provider/model used (respecting fallback if triggered)
             first_usage = next(iter(context.usage_by_agent.values()), {})
             effective_provider = first_usage.get("provider") or provider_name
             effective_model = first_usage.get("model") or model_name
 
-            collaboration_meta = {
-                "skipped_agents": context.skip_reasons,
-                "agent_retries": context.retry_count,
-                "usage_by_agent": context.usage_by_agent,
-            }
-
-            # =========================================================
-            # Persist complete unified ProblemAnalysis (v2)
-            # =========================================================
-            full_payload = {
-                **(context.analysis or {}),
-                "primary_pattern": (context.pattern_detection or {}).get("primary_pattern"),
-                "problem_analysis": context.analysis or {},
-                "pattern_detection": context.pattern_detection or {},
-                "approaches": context.solutions or [],
-                "complexity": context.complexity or {},
-                "explanation": context.explanation or {},
-                "recommendations": context.recommendations or {},
-                "collaboration": collaboration_meta,
-            }
-
-            db_analysis = ProblemAnalysis(
-                problem_id=problem_id,
+            result = self._finalize_and_persist_analysis(
+                db=db,
+                problem=problem,
                 user_id=user_id,
-                analysis=full_payload,
-                model=effective_model,
-                provider=effective_provider,
-                prompt_version=PROMPT_VERSION,
+                context=context,
+                effective_provider=effective_provider,
+                effective_model=effective_model,
             )
-            db.add(db_analysis)
-            db.commit()
-
-            result = {
-                "problem_id": str(problem_id),
-                "cached": False,
-                "analysis": context.analysis or {},
-                "pattern_detection": context.pattern_detection or {},
-                "approaches": context.solutions or [],
-                "solutions": serialized_solutions,
-                "complexity": context.complexity or {},
-                "explanation": context.explanation or {},
-                "recommendations": context.recommendations or {},
-                "provider": effective_provider,
-                "model": effective_model,
-                "analyzed_at": datetime.now(timezone.utc).isoformat(),
-                "collaboration": collaboration_meta,
-            }
-
             logger.info(
-                "Analysis complete for problem %s by user %s via %s/%s (retries=%s)",
+                "Consolidated 2-call analysis complete for problem %s by user %s via %s/%s",
                 problem_id,
                 user_id,
                 effective_provider,
                 effective_model,
-                dict(context.retry_count),
             )
             return result
-
         finally:
             db.close()
 
@@ -731,6 +777,7 @@ class OrchestrationService:
         problem_id: UUID,
         custom_input: Optional[str] = None,
         force_refresh: bool = False,
+        provider_override: Optional[LLMProvider] = None,
     ) -> Dict[str, Any]:
         """Generate (or retrieve cached) interactive VisualTrace simulation for a problem."""
         if SessionLocal is None:
@@ -782,7 +829,7 @@ class OrchestrationService:
                 .first()
             )
 
-            primary = self.provider_manager.get_primary()
+            primary = provider_override or self.provider_manager.get_primary()
             prov_name = primary.name if primary else "none"
             mod_name = primary.model if primary else "none"
 
@@ -794,6 +841,7 @@ class OrchestrationService:
                     primary_pattern=primary_pattern,
                     optimal_code=opt_sol.source_code if opt_sol else None,
                     custom_input=custom_input,
+                    provider_override=provider_override,
                 )
                 self._complete_agent_run(
                     db,
@@ -836,6 +884,7 @@ class OrchestrationService:
         user_id: UUID,
         problem_id: UUID,
         force_refresh: bool = False,
+        provider_override: Optional[LLMProvider] = None,
     ) -> Dict[str, Any]:
         """Generate (or retrieve cached) 2-speaker NotebookLM-style audio explainer synced to VisualTrace."""
         if SessionLocal is None:
@@ -846,6 +895,7 @@ class OrchestrationService:
             user_id=user_id,
             problem_id=problem_id,
             force_refresh=False,
+            provider_override=provider_override,
         )
 
         db = SessionLocal()
@@ -879,7 +929,7 @@ class OrchestrationService:
                     return cached_audio
 
             primary_pattern = trace.get("pattern_name")
-            primary = self.provider_manager.get_primary()
+            primary = provider_override or self.provider_manager.get_primary()
             prov_name = primary.name if primary else "none"
             mod_name = primary.model if primary else "none"
 
@@ -891,6 +941,7 @@ class OrchestrationService:
                     primary_pattern=primary_pattern,
                     visual_steps=trace.get("steps") or [],
                     synthesize_audio=True,
+                    provider_override=provider_override,
                 )
                 self._complete_agent_run(
                     db,

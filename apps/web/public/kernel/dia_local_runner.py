@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 NATIVE_HOST_NAME = "com.dia.kernel"
 HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.getenv("DIA_RUNNER_PORT", "47821"))
@@ -53,6 +53,151 @@ ALLOWED_ORIGINS = {
     "http://127.0.0.1:3000",
     "https://dia-three-gray.vercel.app",
 }
+
+import urllib.error
+import urllib.request
+
+LOCAL_LLM_BACKENDS = {
+    "ollama": "http://127.0.0.1:11434",
+    "lmstudio": "http://127.0.0.1:1234",
+}
+LLM_PROMPT_MAX_BYTES = 65536
+LLM_TIMEOUT_SEC = 120
+
+
+def _http_json_request(
+    url: str,
+    payload: Optional[Dict[str, Any]] = None,
+    timeout: float = 1.5,
+) -> Dict[str, Any]:
+    """Perform a loopback HTTP JSON GET/POST using stdlib urllib."""
+    data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if payload is not None else {}
+    req = urllib.request.Request(
+        url,
+        data=data_bytes,
+        headers=headers,
+        method="POST" if payload is not None else "GET",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        return json.loads(raw) if raw else {}
+
+
+def detect_local_llms(timeout: float = 1.5) -> Dict[str, Dict[str, Any]]:
+    """Detect locally running Ollama (11434) and LM Studio (1234) servers on loopback only."""
+    result: Dict[str, Dict[str, Any]] = {
+        "ollama": {"available": False, "models": []},
+        "lmstudio": {"available": False, "models": []},
+    }
+    try:
+        tags = _http_json_request(f"{LOCAL_LLM_BACKENDS['ollama']}/api/tags", timeout=timeout)
+        models = [
+            str(m.get("name"))
+            for m in (tags.get("models") or [])
+            if isinstance(m, dict) and m.get("name")
+        ]
+        result["ollama"] = {"available": True, "models": models}
+    except Exception:
+        pass
+
+    try:
+        lm_data = _http_json_request(f"{LOCAL_LLM_BACKENDS['lmstudio']}/v1/models", timeout=timeout)
+        models = [
+            str(m.get("id"))
+            for m in (lm_data.get("data") or [])
+            if isinstance(m, dict) and m.get("id")
+        ]
+        result["lmstudio"] = {"available": True, "models": models}
+    except Exception:
+        pass
+
+    return result
+
+
+def generate_local_llm(
+    backend: str,
+    model: str,
+    prompt: str,
+    system: str = "",
+    temperature: float = 0.2,
+    json_mode: bool = True,
+    timeout: float = LLM_TIMEOUT_SEC,
+) -> Dict[str, Any]:
+    """Forward an AI generation request strictly to a loopback Ollama or LM Studio runtime."""
+    backend_key = (backend or "").strip().lower()
+    if backend_key not in LOCAL_LLM_BACKENDS:
+        raise ValueError("Unsupported backend. Must be 'ollama' or 'lmstudio'.")
+
+    model_name = (model or "").strip()
+    if not model_name:
+        raise ValueError("Model name is required.")
+
+    prompt_text = str(prompt or "")
+    if not prompt_text.strip():
+        raise ValueError("Prompt cannot be empty.")
+    if len(prompt_text.encode("utf-8")) > LLM_PROMPT_MAX_BYTES:
+        raise ValueError("Prompt exceeds 64KB limit.")
+
+    base_url = LOCAL_LLM_BACKENDS[backend_key]
+
+    try:
+        if backend_key == "ollama":
+            full_prompt = f"{system.strip()}\n\n{prompt_text}" if system and system.strip() else prompt_text
+            body: Dict[str, Any] = {
+                "model": model_name,
+                "prompt": full_prompt,
+                "stream": False,
+                "options": {"temperature": float(temperature)},
+            }
+            if json_mode:
+                body["format"] = "json"
+            res = _http_json_request(f"{base_url}/api/generate", payload=body, timeout=timeout)
+            content = str(res.get("response") or "")
+            if not content:
+                raise RuntimeError("Ollama returned an empty response.")
+            return {
+                "ok": True,
+                "backend": "ollama",
+                "model": model_name,
+                "content": content,
+                "input_tokens": int(res.get("prompt_eval_count") or 0),
+                "output_tokens": int(res.get("eval_count") or 0),
+            }
+
+        messages: List[Dict[str, str]] = []
+        if system and system.strip():
+            messages.append({"role": "system", "content": system.strip()})
+        messages.append({"role": "user", "content": prompt_text})
+        res = _http_json_request(
+            f"{base_url}/v1/chat/completions",
+            payload={
+                "model": model_name,
+                "messages": messages,
+                "temperature": float(temperature),
+                "stream": False,
+            },
+            timeout=timeout,
+        )
+        choices = res.get("choices") or []
+        content = ""
+        if choices and isinstance(choices[0], dict):
+            content = str((choices[0].get("message") or {}).get("content") or "")
+        if not content:
+            raise RuntimeError("LM Studio returned an empty response.")
+        usage = res.get("usage") or {}
+        return {
+            "ok": True,
+            "backend": "lmstudio",
+            "model": model_name,
+            "content": content,
+            "input_tokens": int(usage.get("prompt_tokens") or 0),
+            "output_tokens": int(usage.get("completion_tokens") or 0),
+        }
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Local {backend_key} HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Local {backend_key} unreachable on loopback: {exc.reason}") from exc
 
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 EXT_ID_RE = re.compile(r"^[a-p]{32}$")
@@ -398,8 +543,17 @@ class RunnerHandler(BaseHTTPRequestHandler):
                     "version": VERSION,
                     "paired": paired,
                     "toolchains": detect_toolchains(),
+                    "local_llms": detect_local_llms(),
                 },
             )
+            return
+        if path == "/llm/models":
+            token = self.headers.get("X-DIA-Runner-Token", "")
+            active_token = get_session_token()
+            if not secrets.compare_digest(token, active_token):
+                self._send_json(401, {"error": "Invalid X-DIA-Runner-Token"})
+                return
+            self._send_json(200, {"ok": True, "backends": detect_local_llms()})
             return
         self._send_json(404, {"error": "Not found"})
 
@@ -444,6 +598,37 @@ class RunnerHandler(BaseHTTPRequestHandler):
             _clear_session_state()
             self._send_json(200, {"ok": True, "shutdown": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+
+        if path == "/llm/generate":
+            raw_body = self._drain_bounded_body(LLM_PROMPT_MAX_BYTES + 16384)
+            token = self.headers.get("X-DIA-Runner-Token", "")
+            active_token = get_session_token()
+            if not secrets.compare_digest(token, active_token):
+                self._send_json(401, {"error": "Invalid X-DIA-Runner-Token"})
+                return
+            if not raw_body:
+                self._send_json(400, {"error": "Invalid payload size"})
+                return
+            try:
+                data = json.loads(raw_body.decode("utf-8"))
+            except Exception:
+                self._send_json(400, {"error": "Invalid JSON"})
+                return
+            try:
+                result = generate_local_llm(
+                    backend=str(data.get("backend", "ollama")),
+                    model=str(data.get("model", "")),
+                    prompt=str(data.get("prompt", "")),
+                    system=str(data.get("system", "")),
+                    temperature=float(data.get("temperature", 0.2)),
+                    json_mode=bool(data.get("json_mode", True)),
+                )
+                self._send_json(200, result)
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+            except RuntimeError as exc:
+                self._send_json(502, {"ok": False, "error": str(exc)})
             return
 
         if path != "/run":
