@@ -38,12 +38,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-VERSION = "4.2.0"
+VERSION = "4.3.0"
 NATIVE_HOST_NAME = "com.dia.kernel"
 HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.getenv("DIA_RUNNER_PORT", "47821"))
+DEFAULT_TUNNEL_PORT = int(os.getenv("DIA_TUNNEL_PORT", "47822"))
 TIMEOUT_SEC = 10
 MAX_BYTES = 65536
+TUNNEL_MAX_BODY_BYTES = 131072
 MAX_NATIVE_MSG_BYTES = 1024 * 1024
 
 ALLOWED_ORIGINS = {
@@ -1050,6 +1052,148 @@ def run_uninstall() -> int:
     return 0
 
 
+def create_tunnel_proxy_handler(secret: str, backend: str = "ollama"):
+    """Return a Bearer-authenticated HTTP handler strictly exposing /v1/models and /v1/chat/completions."""
+    backend_key = (backend or "").strip().lower()
+    if backend_key not in LOCAL_LLM_BACKENDS:
+        raise ValueError("Unsupported backend. Must be 'ollama' or 'lmstudio'.")
+    if not secret or len(secret.strip()) < 16:
+        raise ValueError("Tunnel bearer secret must be at least 16 characters.")
+
+    active_secret = secret.strip()
+    base_url = LOCAL_LLM_BACKENDS[backend_key]
+
+    class TunnelProxyHandler(BaseHTTPRequestHandler):
+        def _send_json(self, status_code: int, payload: Dict[str, Any]) -> None:
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _drain_body(self, max_len: int) -> Optional[bytes]:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return None
+            if length <= 0 or length > max_len:
+                return None
+            return self.rfile.read(length)
+
+        def _check_bearer(self) -> bool:
+            auth = (self.headers.get("Authorization") or "").strip()
+            if not auth.lower().startswith("bearer "):
+                return False
+            token = auth[7:].strip()
+            return bool(token) and secrets.compare_digest(token, active_secret)
+
+        def do_GET(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/health":
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "engine": "dia-tunnel-proxy",
+                        "version": VERSION,
+                        "backend": backend_key,
+                    },
+                )
+                return
+
+            if path != "/v1/models":
+                self._send_json(404, {"error": "Path not allowed on DIA tunnel proxy"})
+                return
+
+            if not self._check_bearer():
+                self._send_json(401, {"error": "Invalid or missing Bearer token"})
+                return
+
+            try:
+                data = _http_json_request(f"{base_url}/v1/models", timeout=10.0)
+                self._send_json(200, data)
+            except urllib.error.HTTPError as exc:
+                self._send_json(502, {"error": f"Upstream {backend_key} HTTP {exc.code}"})
+            except Exception as exc:
+                self._send_json(502, {"error": f"Upstream {backend_key} unreachable: {exc}"})
+
+        def do_POST(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            if path != "/v1/chat/completions":
+                self._drain_body(TUNNEL_MAX_BODY_BYTES)
+                self._send_json(404, {"error": "Path not allowed on DIA tunnel proxy"})
+                return
+
+            if not self._check_bearer():
+                self._drain_body(TUNNEL_MAX_BODY_BYTES)
+                self._send_json(401, {"error": "Invalid or missing Bearer token"})
+                return
+
+            raw_body = self._drain_body(TUNNEL_MAX_BODY_BYTES)
+            if not raw_body:
+                self._send_json(400, {"error": "Invalid or oversized payload"})
+                return
+
+            try:
+                payload = json.loads(raw_body.decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("JSON object expected")
+            except Exception:
+                self._send_json(400, {"error": "Invalid JSON body"})
+                return
+
+            try:
+                result = _http_json_request(
+                    f"{base_url}/v1/chat/completions",
+                    payload=payload,
+                    timeout=LLM_TIMEOUT_SEC,
+                )
+                self._send_json(200, result)
+            except urllib.error.HTTPError as exc:
+                self._send_json(502, {"error": f"Upstream {backend_key} HTTP {exc.code}"})
+            except Exception as exc:
+                self._send_json(502, {"error": f"Upstream {backend_key} error: {exc}"})
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    return TunnelProxyHandler
+
+
+def serve_tunnel_proxy(
+    port: int = DEFAULT_TUNNEL_PORT,
+    backend: str = "ollama",
+    secret: Optional[str] = None,
+) -> None:
+    """Start the loopback Bearer-authenticated proxy in front of Ollama/LM Studio for Cloudflare Tunnel."""
+    active_secret = (secret or os.getenv("DIA_TUNNEL_SECRET", "")).strip() or secrets.token_urlsafe(32)
+    handler_cls = create_tunnel_proxy_handler(secret=active_secret, backend=backend)
+    server = ThreadingHTTPServer((HOST, port), handler_cls)
+
+    print("=" * 68)
+    print(f"DIA Secure Tunnel Auth Proxy v{VERSION} (Local GPU Bridge)")
+    print(f"Listening       : http://{HOST}:{port}")
+    print(f"Upstream Target : {backend} ({LOCAL_LLM_BACKENDS[backend.lower()]})")
+    print(f"Bearer Secret   : {active_secret}")
+    print("-" * 68)
+    print("Next steps:")
+    print(f"  1. In another terminal: cloudflared tunnel --url http://{HOST}:{port}")
+    print("  2. In Render Env Vars:")
+    print("       LOCAL_LLM_BASE_URL = https://<your-trycloudflare-url>/v1")
+    print(f"       LOCAL_LLM_API_KEY  = {active_secret}")
+    print("       LOCAL_LLM_MODEL    = qwen2.5-coder:7b")
+    print("=" * 68)
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nDIA Tunnel Proxy stopped.")
+    finally:
+        server.server_close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="DIA Local OS Kernel Companion Runner")
     parser.add_argument("--serve", action="store_true", help="Run loopback HTTP bridge explicitly")
@@ -1060,6 +1204,10 @@ def main() -> int:
     parser.add_argument("--install", action="store_true", help="Register 1-click dia-kernel:// protocol & optional Chrome Native Host")
     parser.add_argument("--uninstall", action="store_true", help="Unregister 1-click dia-kernel:// protocol")
     parser.add_argument("--extension-id", default="", help="32-char Chromium extension ID for Native Messaging")
+    parser.add_argument("--tunnel-proxy", action="store_true", help="Run Bearer-authenticated reverse proxy for Cloudflare Tunnel")
+    parser.add_argument("--tunnel-port", type=int, default=DEFAULT_TUNNEL_PORT, help="Loopback port for --tunnel-proxy (default: 47822)")
+    parser.add_argument("--tunnel-backend", default="ollama", choices=["ollama", "lmstudio"], help="Local LLM backend behind --tunnel-proxy")
+    parser.add_argument("--tunnel-secret", default="", help="Bearer secret for --tunnel-proxy (auto-generated if omitted)")
 
     args = parser.parse_args()
 
@@ -1071,6 +1219,13 @@ def main() -> int:
         return run_native_host_loop()
     if args.uri:
         return handle_uri_launch(args.uri, port=args.port)
+    if args.tunnel_proxy:
+        serve_tunnel_proxy(
+            port=args.tunnel_port,
+            backend=args.tunnel_backend,
+            secret=args.tunnel_secret.strip() or None,
+        )
+        return 0
 
     serve_http(port=args.port, token=args.token.strip() or None, quiet=False)
     return 0

@@ -109,6 +109,18 @@ To avoid free-tier cloud API rate limits (`429`) or run completely on your own G
 3. **Select your local model in DIA:** Click **`AI Engine`** in DIA's navbar → **`Local LLM`** → **`Scan Local`** → pick `qwen2.5-coder:7b` → **`Save Engine Settings`**.
 4. **Optional BYOK (Bring Your Own Key):** Inside **`AI Engine` → `Bring Your Own Key`**, enter a Groq, Gemini, OpenRouter, Cerebras, or Mistral API key. Keys stay strictly in browser `localStorage`, travel per-request via `X-User-LLM-*` headers, and are never logged or stored on DIA servers.
 
+### Optional: Share Your Local GPU with Render via a Secure Cloudflare Tunnel
+If you want your hosted Render backend (`dia-api-7lpq`) or phone to reach your PC's GPU safely (protected by a Bearer token & strict `/v1/models` + `/v1/chat/completions` path allowlist):
+1. Start DIA's auth-guarded tunnel proxy (instead of exposing port `11434` directly):
+   ```powershell
+   python apps/runner/dia_local_runner.py --tunnel-proxy --tunnel-backend ollama
+   ```
+2. Expose port `47822` with Cloudflare's free tunnel:
+   ```powershell
+   cloudflared tunnel --url http://127.0.0.1:47822
+   ```
+3. Set `LOCAL_LLM_BASE_URL=https://<your-tunnel-url>/v1`, `LOCAL_LLM_MODEL=qwen2.5-coder:7b`, and `LOCAL_LLM_API_KEY=<printed-secret>` in Render Environment.
+
 ---
 
 ## Architecture & Repository Structure
