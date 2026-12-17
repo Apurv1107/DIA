@@ -25,6 +25,26 @@ const STAGE_META: Record<string, { label: string; short: string }> = {
   optimal: { label: '3. Optimal Thinker', short: 'Optimal' },
 }
 
+function formatComplexity(raw?: string | null): string {
+  if (!raw) return ''
+  return raw
+    .replace(/\\log_?2\b/g, 'log2')
+    .replace(/\\log\b/g, 'log')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\times/g, '×')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\le\b/g, '<=')
+    .replace(/\\ge\b/g, '>=')
+    .replace(/\\sqrt/g, 'sqrt')
+    .replace(/\$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function isGenericOptimalBanner(text?: string | null): boolean {
+  return !text || /^optimal bound reached\.?$/i.test(text.trim())
+}
+
 export function BlurredSolutionExplorer({
   solutions,
   approachesMeta = [],
@@ -164,7 +184,7 @@ export function BlurredSolutionExplorer({
                     )}
                   </span>
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--dia-surface-solid)] text-[var(--dia-accent)] font-bold">
-                    {sampleSol?.time_complexity || meta.time_complexity || 'O(?)'}
+                    {formatComplexity(sampleSol?.time_complexity || meta.time_complexity) || 'O(?)'}
                   </span>
                 </div>
                 <p className="text-[11px] text-[var(--dia-muted)] line-clamp-2">
@@ -186,10 +206,10 @@ export function BlurredSolutionExplorer({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2 text-xs font-mono">
                 <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
-                  Time: {activeSolution.time_complexity || 'N/A'}
+                  Time: {formatComplexity(activeSolution.time_complexity) || 'N/A'}
                 </span>
                 <span className="px-2.5 py-1 rounded-md bg-[var(--dia-sub)] text-[var(--dia-accent)] border border-[var(--dia-border)] font-semibold">
-                  Space: {activeSolution.space_complexity || 'N/A'}
+                  Space: {formatComplexity(activeSolution.space_complexity) || 'N/A'}
                 </span>
               </div>
 
@@ -228,19 +248,27 @@ export function BlurredSolutionExplorer({
                   </span>
                 </div>
                 <p className="text-[var(--dia-muted)]">
-                  {activeApproachMeta?.bottleneck ||
+                  {(activeApproach === 'optimal' && isGenericOptimalBanner(activeApproachMeta?.bottleneck)
+                    ? activeApproachMeta?.trade_offs
+                    : activeApproachMeta?.bottleneck) ||
                     activeApproachMeta?.trade_offs ||
-                    'Inspect time/space growth against input constraints to spot repeated work.'}
+                    'Matches the tightest asymptotic time/space bound allowed by problem constraints.'}
                 </p>
               </div>
 
               <div className="p-3.5 rounded-xl bg-[var(--dia-sub)] border border-[var(--dia-border-subtle)] leading-relaxed">
                 <div className="inline-flex items-center gap-1.5 font-mono font-bold text-[var(--dia-secondary)] mb-1">
                   <Lightbulb className="w-3.5 h-3.5" />
-                  <span>HOW AN OPTIMAL THINKER LEVELS UP</span>
+                  <span>
+                    {activeApproach === 'optimal'
+                      ? 'WHEN TO RECOGNIZE THIS PATTERN'
+                      : 'HOW AN OPTIMAL THINKER LEVELS UP'}
+                  </span>
                 </div>
                 <p className="text-[var(--dia-muted)]">
-                  {activeApproachMeta?.mental_leap ||
+                  {(activeApproach === 'optimal' && isGenericOptimalBanner(activeApproachMeta?.mental_leap)
+                    ? activeSolution.correctness_notes
+                    : activeApproachMeta?.mental_leap) ||
                     activeSolution.correctness_notes ||
                     'Identify the core problem invariant that eliminates redundant state checks.'}
                 </p>

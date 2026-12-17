@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 from app.agents.json_utils import parse_agent_json
@@ -11,6 +12,90 @@ from app.providers.manager import ProviderManager
 from app.services.context import OrchestrationContext
 
 logger = logging.getLogger(__name__)
+
+_PLACEHOLDER_PATTERNS = (
+    re.compile(r"#\s*placeholder\b", re.IGNORECASE),
+    re.compile(r"//\s*placeholder\b", re.IGNORECASE),
+    re.compile(r"\btodo\b", re.IGNORECASE),
+    re.compile(r"implement\s+here", re.IGNORECASE),
+    re.compile(r"your\s+code\s+here", re.IGNORECASE),
+    re.compile(r"omitted\s+for\s+brevity", re.IGNORECASE),
+    re.compile(r"left\s+as\s+an\s+exercise", re.IGNORECASE),
+    re.compile(r"raise\s+NotImplementedError", re.IGNORECASE),
+    re.compile(r"\bunimplemented!\(", re.IGNORECASE),
+    re.compile(r"\btodo!\(", re.IGNORECASE),
+)
+
+_DELEGATING_CALL_RE = re.compile(r"\b(?:solve_optimized|solve_brute|brute_force)\s*\(")
+
+
+def clean_complexity_notation(raw: Optional[str]) -> str:
+    """Convert raw LaTeX escapes in Big-O strings into clean plain readable text."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    replacements = (
+        (r"\\log_?2\b", "log2"),
+        (r"\\log\b", "log"),
+        (r"\\cdot", "·"),
+        (r"\\times", "×"),
+        (r"\\alpha\b", "α"),
+        (r"\\le\b", "<="),
+        (r"\\ge\b", ">="),
+        (r"\\sqrt", "sqrt"),
+    )
+    for pat, repl in replacements:
+        text = re.sub(pat, repl, text)
+    text = text.replace("$", "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def _non_comment_lines(code: str) -> List[str]:
+    out: List[str] = []
+    for raw_line in (code or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith("//"):
+            continue
+        out.append(line)
+    return out
+
+
+def find_placeholder_issues(stage2: Stage2SynthesisOutput) -> List[str]:
+    """Detect lazy placeholder comments, pass stubs, or delegating wrappers across code approaches."""
+    issues: List[str] = []
+    for idx, app in enumerate(stage2.approaches):
+        stage = app.approach_type or f"approach_{idx}"
+        lang_codes = [
+            ("python", app.python_code),
+            ("cpp", app.cpp_code),
+            ("rust", app.rust_code),
+        ]
+        for lang, code in lang_codes:
+            text = str(code or "").strip()
+            if not text:
+                if lang in ("python", "cpp"):
+                    issues.append(f"{stage}.{lang}: empty implementation")
+                continue
+            for pat in _PLACEHOLDER_PATTERNS:
+                if pat.search(text):
+                    issues.append(f"{stage}.{lang}: contains placeholder/TODO marker")
+                    break
+            meaningful = _non_comment_lines(text)
+            if stage in ("optimized", "optimal") and len(meaningful) <= 4:
+                body_joined = "\n".join(meaningful)
+                if _DELEGATING_CALL_RE.search(body_joined) or meaningful[-1] == "pass":
+                    issues.append(f"{stage}.{lang}: lazy stub/delegation instead of full implementation")
+    return issues
+
+
+def _sanitize_stage2_notation(stage2: Stage2SynthesisOutput) -> Stage2SynthesisOutput:
+    for app in stage2.approaches:
+        app.time_complexity = clean_complexity_notation(app.time_complexity)
+        app.space_complexity = clean_complexity_notation(app.space_complexity)
+    stage2.complexity.time_complexity = clean_complexity_notation(stage2.complexity.time_complexity)
+    stage2.complexity.space_complexity = clean_complexity_notation(stage2.complexity.space_complexity)
+    return stage2
 
 
 class ConsolidatedPipeline:
@@ -113,11 +198,11 @@ Identified strategy: {strategy_summary}
 Requirements:
 1. "approaches": MUST contain 3 objects with approach_type strictly in ["brute_force", "optimized", "optimal"] (if only 2 meaningfully differ, include optimized as an intermediate step or refinement).
    Each approach MUST provide:
-   - description, bottleneck, mental_leap (Socratic nudge toward next stage; "Optimal bound reached" for optimal)
+   - description, bottleneck (for optimal, explain why the asymptotic lower bound is reached, e.g. Ω(N log N) sorting/DSU/query bound — do NOT just write "Optimal bound reached"), mental_leap (for optimal, explain the pattern recognition cue / invariant to spot this technique in unseen problems — never repeat "Optimal bound reached")
    - algorithm_steps (list[str])
-   - python_code (clean runnable Python 3), cpp_code (clean C++20), rust_code (clean idiomatic Rust)
-   - time_complexity, space_complexity, correctness_notes, trade_offs
-2. "complexity": overall optimal time_complexity, space_complexity, bottlenecks list, constraint_compatibility verification, trade_offs, optimization_opportunities.
+   - python_code (complete runnable Python 3), cpp_code (complete C++20), rust_code (complete idiomatic Rust) — NEVER emit `# Placeholder`, `// TODO`, `pass`, `NotImplementedError`, or delegate `solve_optimal` to `solve_optimized`!
+   - time_complexity, space_complexity (use plain readable ASCII/Unicode like `O(N log^2 N)`, NEVER raw LaTeX escapes like `\\log` or `\\cdot`), correctness_notes, trade_offs
+2. "complexity": overall optimal time_complexity, space_complexity (plain readable notation), bottlenecks list, constraint_compatibility verification, trade_offs, optimization_opportunities.
 3. "explanation": algorithm_explanation, step_by_step list, concrete dry_run trace on an example input, correctness_reasoning, optimization_reasoning, real_world_applications list.
 
 Return strictly valid JSON matching the schema only."""
@@ -126,6 +211,7 @@ Return strictly valid JSON matching the schema only."""
             prompt=prompt,
             schema=Stage2SynthesisOutput.model_json_schema(),
             temperature=0.2,
+            max_tokens=8192,
             tier="heavy",
             provider_override=provider_override,
         )
@@ -135,11 +221,47 @@ Return strictly valid JSON matching the schema only."""
             provider=resp.provider,
             agent_name="consolidated_synthesis",
         )
+        total_in = resp.input_tokens or 0
+        total_out = resp.output_tokens or 0
+
+        issues = find_placeholder_issues(parsed)
+        if issues:
+            logger.warning(
+                "Consolidated stage2 detected placeholder/stub implementations (%s); retrying once",
+                "; ".join(issues[:4]),
+            )
+            correction_prompt = (
+                f"{prompt}\n\n"
+                f"CRITICAL REJECTION REASONS IN PREVIOUS DRAFT: {'; '.join(issues)}.\n"
+                "Rewrite ALL approaches with complete, self-contained, executable implementations in python_code, cpp_code, and rust_code. "
+                "Zero placeholder comments, zero TODOs, and zero delegation wrappers."
+            )
+            retry_resp = await self.provider_manager.generate_with_fallback(
+                prompt=correction_prompt,
+                schema=Stage2SynthesisOutput.model_json_schema(),
+                temperature=0.15,
+                max_tokens=8192,
+                tier="heavy",
+                provider_override=provider_override,
+            )
+            retry_parsed = parse_agent_json(
+                retry_resp.content,
+                Stage2SynthesisOutput,
+                provider=retry_resp.provider,
+                agent_name="consolidated_synthesis",
+            )
+            total_in += retry_resp.input_tokens or 0
+            total_out += retry_resp.output_tokens or 0
+            if len(find_placeholder_issues(retry_parsed)) < len(issues):
+                parsed = retry_parsed
+                resp = retry_resp
+
+        parsed = _sanitize_stage2_notation(parsed)
         context.record_usage(
             agent_name="consolidated_synthesis",
             provider=resp.provider,
             model=resp.model,
-            input_tokens=resp.input_tokens,
-            output_tokens=resp.output_tokens,
+            input_tokens=total_in,
+            output_tokens=total_out,
         )
         return parsed
