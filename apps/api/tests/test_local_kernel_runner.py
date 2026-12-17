@@ -268,3 +268,63 @@ def test_local_llm_models_and_generate_endpoints(monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_tunnel_proxy_bearer_auth_allowlist_and_forwarding(monkeypatch):
+    runner = _load_runner_module()
+    secret = "dia_tunnel_secret_9876543210abcdef"
+
+    def fake_http_json_request(url: str, payload=None, timeout: float = 10.0):
+        if url == "http://127.0.0.1:11434/v1/models":
+            return {"object": "list", "data": [{"id": "qwen2.5-coder:7b"}]}
+        if url == "http://127.0.0.1:11434/v1/chat/completions":
+            assert payload["model"] == "qwen2.5-coder:7b"
+            return {
+                "id": "chatcmpl-test",
+                "choices": [{"message": {"role": "assistant", "content": '{"ok": true}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 5},
+            }
+        raise AssertionError(f"Unexpected upstream URL: {url}")
+
+    monkeypatch.setattr(runner, "_http_json_request", fake_http_json_request)
+
+    handler_cls = runner.create_tunnel_proxy_handler(secret=secret, backend="ollama")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+
+    try:
+        base = f"http://127.0.0.1:{port}"
+        r_health = httpx.get(f"{base}/health")
+        assert r_health.status_code == 200
+        assert r_health.json()["engine"] == "dia-tunnel-proxy"
+        assert secret not in r_health.text
+
+        assert httpx.get(f"{base}/v1/models").status_code == 401
+        assert httpx.get(f"{base}/v1/models", headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+        r_models = httpx.get(f"{base}/v1/models", headers={"Authorization": f"Bearer {secret}"})
+        assert r_models.status_code == 200
+        assert r_models.json()["data"][0]["id"] == "qwen2.5-coder:7b"
+
+        # Non-allowlisted Ollama management routes remain blocked even with valid Bearer token
+        r_blocked = httpx.post(
+            f"{base}/api/delete",
+            headers={"Authorization": f"Bearer {secret}"},
+            json={"name": "qwen2.5-coder:7b"},
+        )
+        assert r_blocked.status_code == 404
+
+        assert httpx.post(f"{base}/v1/chat/completions", json={"model": "m", "messages": []}).status_code == 401
+
+        r_chat = httpx.post(
+            f"{base}/v1/chat/completions",
+            headers={"Authorization": f"Bearer {secret}"},
+            json={"model": "qwen2.5-coder:7b", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        assert r_chat.status_code == 200
+        assert r_chat.json()["choices"][0]["message"]["content"] == '{"ok": true}'
+    finally:
+        server.shutdown()
+        server.server_close()
