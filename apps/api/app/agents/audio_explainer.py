@@ -200,20 +200,45 @@ class AudioExplainerGenerator:
         visual_steps: List[Dict[str, Any]],
         synthesize_audio: bool = True,
         provider_override: Optional[LLMProvider] = None,
+        tags: Optional[List[str]] = None,
+        visualizer_type: Optional[str] = None,
+        data_structures: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         max_step = max(0, len(visual_steps) - 1)
         steps_summary = "\n".join(
             f"Step {s.get('step', idx)} (step_index={idx}): {s.get('title', '')} — {s.get('narration', '')}"
             for idx, s in enumerate(visual_steps[:10])
         )
+        tags_str = ", ".join(str(t) for t in (tags or []) if t)
+        ds_str = ", ".join(str(d) for d in (data_structures or []) if d)
+        domain_guard = ""
+        lower_blob = f"{tags_str} {primary_pattern or ''} {ds_str}".lower()
+        if visualizer_type == "graph" or any(tok in lower_blob for tok in ("graph", "dsu", "union", "shortest path", "bipartite")):
+            domain_guard = (
+                "\nDOMAIN ALIGNMENT (CRITICAL): This is a Graph / DSU problem. "
+                "Alex & Maya MUST discuss vertices, edges, connected components, DSU unions/components, or graph traversals matching the Visual Simulation Steps. "
+                "NEVER invent 1D array subsegments, difference arrays, or array sorting unless explicitly present in the Visual Simulation Steps."
+            )
+        elif visualizer_type == "tree":
+            domain_guard = (
+                "\nDOMAIN ALIGNMENT (CRITICAL): This is a Tree problem. Focus strictly on nodes, parent/child edges, subtrees, and tree traversals."
+            )
+        elif visualizer_type == "dp_grid":
+            domain_guard = (
+                "\nDOMAIN ALIGNMENT (CRITICAL): This is a 2D DP Grid problem. Focus strictly on DP states, rows/columns, base cases, and transition formulas."
+            )
 
         prompt = f"""Problem Title: {problem_title}
+Visualizer Mode: {visualizer_type or "auto"}
+Verified Topic Tags: {tags_str or "None provided"}
 Primary DSA Pattern: {primary_pattern or "Optimal Pattern"}
+Key Data Structures: {ds_str or "Auto"}
 Problem Summary:
 {problem_description[:1500]}
 
 Visual Simulation Steps (valid step_index range: 0 to {max_step}):
 {steps_summary or "Step 0: Initialize state and apply optimal pattern."}
+{domain_guard}
 
 Generate a complete 6-turn Alex & Maya coaching dialogue synced across step_index 0..{max_step}.
 IMPORTANT: Do NOT end on an unanswered question! Ensure Maya resolves Alex's final question or Alex closes with satisfied understanding."""
@@ -271,6 +296,7 @@ IMPORTANT: Do NOT end on an unanswered question! Ensure Maya resolves Alex's fin
         return {
             "headline": dialogue.headline,
             "key_takeaway": dialogue.key_takeaway,
+            "visualizer_type": visualizer_type,
             "tts_engine": tts_engine,
             "provider": response.provider,
             "model": response.model,

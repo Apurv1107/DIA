@@ -713,6 +713,7 @@ class OrchestrationService:
                     learning_history=history_dict,
                     context=ctx,
                     provider_override=provider_override,
+                    tags=problem.tags or [],
                 ),
                 agent_name="consolidated_strategy",
                 context=context,
@@ -799,7 +800,27 @@ class OrchestrationService:
                 .first()
             )
 
-            # Return cached visual_trace if default input and not forcing refresh
+            primary_pattern = None
+            secondary_patterns: List[str] = []
+            data_structures: List[str] = []
+            if latest_analysis and isinstance(latest_analysis.analysis, dict):
+                pd = latest_analysis.analysis.get("pattern_detection") or {}
+                primary_pattern = pd.get("primary_pattern") or latest_analysis.analysis.get("primary_pattern")
+                secondary_patterns = list(pd.get("secondary_patterns") or [])
+                data_structures = list(pd.get("data_structures") or [])
+
+            from app.agents.visual_trace_generator import infer_preferred_visualizer_type
+
+            problem_tags = list(problem.tags or [])
+            preferred_type = infer_preferred_visualizer_type(
+                tags=problem_tags,
+                primary_pattern=primary_pattern,
+                problem_description=problem.description,
+                secondary_patterns=secondary_patterns,
+                data_structures=data_structures,
+            )
+
+            # Return cached visual_trace if default input, not forcing refresh, AND matches preferred structural mode
             if (
                 not force_refresh
                 and not (custom_input and custom_input.strip())
@@ -808,15 +829,16 @@ class OrchestrationService:
                 and latest_analysis.analysis.get("visual_trace")
             ):
                 cached_trace = dict(latest_analysis.analysis["visual_trace"])
-                cached_trace["cached"] = True
-                return cached_trace
-
-            primary_pattern = None
-            if latest_analysis and isinstance(latest_analysis.analysis, dict):
-                primary_pattern = (
-                    (latest_analysis.analysis.get("pattern_detection") or {}).get("primary_pattern")
-                    or latest_analysis.analysis.get("primary_pattern")
+                stale_mismatch = (
+                    preferred_type in ("graph", "tree")
+                    and (
+                        cached_trace.get("visualizer_type") != preferred_type
+                        or not cached_trace.get("nodes")
+                    )
                 )
+                if not stale_mismatch:
+                    cached_trace["cached"] = True
+                    return cached_trace
 
             opt_sol = (
                 db.query(Solution)
@@ -842,6 +864,9 @@ class OrchestrationService:
                     optimal_code=opt_sol.source_code if opt_sol else None,
                     custom_input=custom_input,
                     provider_override=provider_override,
+                    tags=problem_tags,
+                    secondary_patterns=secondary_patterns,
+                    data_structures=data_structures,
                 )
                 self._complete_agent_run(
                     db,
@@ -894,7 +919,7 @@ class OrchestrationService:
         trace = await self.generate_visual_trace(
             user_id=user_id,
             problem_id=problem_id,
-            force_refresh=False,
+            force_refresh=force_refresh,
             provider_override=provider_override,
         )
 
@@ -914,6 +939,7 @@ class OrchestrationService:
                 .first()
             )
 
+            active_visualizer_type = trace.get("visualizer_type")
             if (
                 not force_refresh
                 and latest_analysis
@@ -923,12 +949,18 @@ class OrchestrationService:
                 from app.agents.audio_explainer import is_dialogue_resolved
 
                 cached_audio = dict(latest_analysis.analysis["audio_explainer"])
-                if is_dialogue_resolved(cached_audio.get("turns")):
+                same_visualizer = cached_audio.get("visualizer_type") == active_visualizer_type
+                if same_visualizer and is_dialogue_resolved(cached_audio.get("turns")):
                     cached_audio["cached"] = True
                     cached_audio["visual_trace"] = trace
                     return cached_audio
 
             primary_pattern = trace.get("pattern_name")
+            data_structures: List[str] = []
+            if latest_analysis and isinstance(latest_analysis.analysis, dict):
+                pd = latest_analysis.analysis.get("pattern_detection") or {}
+                data_structures = list(pd.get("data_structures") or [])
+
             primary = provider_override or self.provider_manager.get_primary()
             prov_name = primary.name if primary else "none"
             mod_name = primary.model if primary else "none"
@@ -942,6 +974,9 @@ class OrchestrationService:
                     visual_steps=trace.get("steps") or [],
                     synthesize_audio=True,
                     provider_override=provider_override,
+                    tags=list(problem.tags or []),
+                    visualizer_type=active_visualizer_type,
+                    data_structures=data_structures,
                 )
                 self._complete_agent_run(
                     db,

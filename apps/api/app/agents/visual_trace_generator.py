@@ -10,6 +10,7 @@ Supports both default example walkthroughs and user-supplied custom inputs.
 """
 
 import logging
+import re
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
@@ -132,6 +133,71 @@ Requirements:
 4. Return ONLY valid JSON matching the schema."""
 
 
+def infer_preferred_visualizer_type(
+    tags: Optional[List[str]] = None,
+    primary_pattern: Optional[str] = None,
+    problem_description: str = "",
+    secondary_patterns: Optional[List[str]] = None,
+    data_structures: Optional[List[str]] = None,
+) -> Optional[Literal["graph", "tree", "dp_grid", "array"]]:
+    """Deterministically infer the best Visualizer layout from verified tags/patterns."""
+    chunks: List[str] = []
+    for lst in (tags, secondary_patterns, data_structures):
+        if lst:
+            chunks.extend(str(item) for item in lst if item)
+    if primary_pattern:
+        chunks.append(str(primary_pattern))
+
+    # Extract explicit Codeforces/platform Topics metadata line from description if present
+    for line in (problem_description or "").splitlines()[:20]:
+        if line.strip().lower().startswith("topics:"):
+            chunks.append(line)
+
+    blob = " | ".join(chunks).lower()
+    if not blob.strip():
+        return None
+
+    graph_patterns = (
+        r"\bgraphs?\b",
+        r"\bdsu\b",
+        r"\bunion[- ]find\b",
+        r"\bdisjoint[- ]set\b",
+        r"\bshortest paths?\b",
+        r"\bdfs and similar\b",
+        r"\bflows?\b",
+        r"\bbipartite\b",
+        r"\btopological\b",
+        r"\bscc\b",
+        r"\bstrongly connected\b",
+        r"\bmst\b",
+        r"\bdijkstra\b",
+        r"\b2-sat\b",
+        r"\bgraph matchings?\b",
+    )
+    if any(re.search(pat, blob) for pat in graph_patterns):
+        return "graph"
+
+    tree_patterns = (
+        r"\btrees?\b",
+        r"\bbinary tree\b",
+        r"\bbst\b",
+        r"\btrie\b",
+        r"\blca\b",
+        r"\bcentroid\b",
+    )
+    if any(re.search(pat, blob) for pat in tree_patterns):
+        return "tree"
+
+    if any(re.search(pat, blob) for pat in (r"\b2d dp\b", r"\bknapsack\b", r"\blcs\b", r"\bedit distance\b")):
+        return "dp_grid"
+    if (re.search(r"\bgrid\b", blob) or re.search(r"\bmatrix\b", blob)) and (
+        re.search(r"\bdp\b", blob) or "dynamic programming" in blob
+    ):
+        return "dp_grid"
+
+    return None
+
+
 class VisualTraceGenerator:
     def __init__(self, provider_manager: ProviderManager):
         self.provider_manager = provider_manager
@@ -144,14 +210,44 @@ class VisualTraceGenerator:
         optimal_code: Optional[str] = None,
         custom_input: Optional[str] = None,
         provider_override: Optional[LLMProvider] = None,
+        tags: Optional[List[str]] = None,
+        secondary_patterns: Optional[List[str]] = None,
+        data_structures: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
+        preferred_type = infer_preferred_visualizer_type(
+            tags=tags,
+            primary_pattern=primary_pattern,
+            problem_description=problem_description,
+            secondary_patterns=secondary_patterns,
+            data_structures=data_structures,
+        )
+        tags_str = ", ".join(str(t) for t in (tags or []) if t)
         prompt = f"""Problem Title: {problem_title}
+Verified Topic Tags: {tags_str or "None provided"}
 Detected Pattern: {primary_pattern or "Auto-detect best DSA pattern"}
 Problem Statement:
 {problem_description[:2500]}
 """
         if optimal_code:
             prompt += f"\nReference Optimal Implementation:\n{optimal_code[:1500]}\n"
+        if preferred_type == "graph":
+            prompt += (
+                "\nMANDATORY VISUALIZER TYPE: 'graph'. This is a graph/DSU problem. "
+                "You MUST set visualizer_type='graph', populate 4-6 graph `nodes` and `edges` representing vertices/connections/components, "
+                "and animate `node_states` and `active_edges` across steps. Do NOT return visualizer_type='array'.\n"
+            )
+        elif preferred_type == "tree":
+            prompt += (
+                "\nMANDATORY VISUALIZER TYPE: 'tree'. This is a tree problem. "
+                "You MUST set visualizer_type='tree', populate `nodes` (with `parent_id`) and `edges`, and animate `node_states`. "
+                "Do NOT return visualizer_type='array'.\n"
+            )
+        elif preferred_type == "dp_grid":
+            prompt += (
+                "\nMANDATORY VISUALIZER TYPE: 'dp_grid'. "
+                "You MUST set visualizer_type='dp_grid', populate `row_labels`, `col_labels`, and full `grid_values` matrices.\n"
+            )
+
         if custom_input and custom_input.strip():
             prompt += f"\nIMPORTANT — Simulate specifically on this Custom User Input:\n{custom_input.strip()}\n"
         else:
@@ -172,6 +268,37 @@ Problem Statement:
             provider=response.provider,
             agent_name="visual_trace_generator",
         )
+
+        # Deterministic retry guard if LLM drifted to 'array' on a graph or tree problem
+        if preferred_type in ("graph", "tree") and (trace.visualizer_type != preferred_type or not trace.nodes):
+            logger.warning(
+                "VisualTraceGenerator drifted to visualizer_type=%s (nodes=%d) when %s was inferred; retrying once",
+                trace.visualizer_type,
+                len(trace.nodes),
+                preferred_type,
+            )
+            correction_prompt = (
+                f"{SYSTEM_PROMPT}\n\n{prompt}\n"
+                f"CRITICAL CORRECTION: Your previous output used visualizer_type='{trace.visualizer_type}' with {len(trace.nodes)} nodes. "
+                f"Return STRICT JSON with visualizer_type='{preferred_type}', non-empty `nodes` (4-6 items), and `edges` matching those nodes."
+            )
+            retry_resp = await self.provider_manager.generate_with_fallback(
+                prompt=correction_prompt,
+                schema=schema,
+                temperature=0.1,
+                tier="heavy",
+                provider_override=provider_override,
+            )
+            retry_trace = parse_agent_json(
+                retry_resp.content,
+                VisualTraceOutput,
+                provider=retry_resp.provider,
+                agent_name="visual_trace_generator",
+            )
+            if retry_trace.visualizer_type == preferred_type and retry_trace.nodes:
+                trace = retry_trace
+                response = retry_resp
+
         out = trace.model_dump()
         out["provider"] = response.provider
         out["model"] = response.model
