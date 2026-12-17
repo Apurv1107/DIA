@@ -270,6 +270,22 @@ export function AiEngineModal({ isOpen, onClose }: AiEngineModalProps) {
                 </Button>
               </div>
 
+              <div className="text-[11px] p-2.5 rounded-lg border border-[var(--dia-border-subtle)] bg-[var(--dia-surface)] text-[var(--dia-muted)] space-y-1">
+                <div className="font-mono font-semibold text-[var(--dia-fg)]">Quick Setup:</div>
+                <ol className="list-decimal list-inside space-y-0.5">
+                  <li>
+                    Install Ollama and pull a model (e.g.{' '}
+                    <code className="font-mono text-[var(--dia-fg)]">ollama pull qwen2.5-coder:7b</code>), or start LM Studio on port <code className="font-mono">1234</code>.
+                  </li>
+                  <li>
+                    Start/pair DIA&apos;s local runner (<code className="font-mono text-[var(--dia-fg)]">python apps/runner/dia_local_runner.py</code> or click <strong>Connect Kernel</strong> in Code Editor).
+                  </li>
+                  <li>
+                    Click <strong>Scan Local</strong> above, pick <code className="font-mono text-[var(--dia-fg)]">qwen2.5-coder:7b</code>, then <strong>Save Engine Settings</strong>.
+                  </li>
+                </ol>
+              </div>
+
               {localDiscovery && !localDiscovery.runnerOnline && (
                 <div className="text-xs p-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200">
                   {localDiscovery.error} Run{' '}
