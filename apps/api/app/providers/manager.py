@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -28,12 +29,15 @@ DEFAULT_MODELS = {
     "openrouter": settings.OPENROUTER_MODEL,
 }
 
-_FAST_MODEL_HINTS = ("8b", "lite", "mini", "small", "nemo", "flash-lite")
+_FAST_MODEL_RE = re.compile(
+    r"(?:^|[-_/.:])(8b|lite|mini|small|nemo|flash-lite)(?:$|[-_/.:])",
+    re.IGNORECASE,
+)
 
 
 def _infer_tier(model_name: str) -> str:
-    lowered = (model_name or "").lower()
-    if any(tok in lowered for tok in _FAST_MODEL_HINTS):
+    """Classify lightweight/mini models as 'fast' using delimited tokens so 'gemini' != 'mini'."""
+    if _FAST_MODEL_RE.search(model_name or ""):
         return "fast"
     return "heavy"
 

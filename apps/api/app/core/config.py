@@ -34,14 +34,14 @@ class Settings(BaseSettings):
     LLM_PRIMARY_PROVIDER: str = "groq"
     LLM_FALLBACK_PROVIDER: str = "gemini"
 
-    GROQ_MODEL: str = "qwen/qwen3.8-27b"
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
     GROQ_MODELS: str = ""
-    GEMINI_MODEL: str = "gemini-flash-lite-latest"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_MODELS: str = ""
     OPENROUTER_MODEL: str = "meta-llama/llama-3.1-8b-instruct:free"
     OPENROUTER_MODELS: str = ""
     CEREBRAS_MODELS: str = "llama-3.3-70b,qwen-3-32b"
-    MISTRAL_MODELS: str = "mistral-small-latest,open-mistral-nemo"
+    MISTRAL_MODELS: str = "codestral-latest,mistral-small-latest,open-mistral-nemo"
 
     # Optional self-hosted Ollama / OpenAI-compatible tunnel fallback
     LOCAL_LLM_BASE_URL: str = ""

@@ -257,9 +257,10 @@ def test_orchestration_v2_persistence_caching_and_pattern_idempotency():
         '"mental_leap":"Trade space for O(1) lookup","algorithm_steps":["Loop i","Loop j"],'
         '"python_code":"def f(a): return len(a)!=len(set(a))","cpp_code":"bool f(){return false;}","rust_code":"",'
         '"time_complexity":"O(n^2)","space_complexity":"O(1)","correctness_notes":"Checks all pairs","trade_offs":"Slow"},'
-        '{"approach_type":"optimal","description":"Hash set","bottleneck":"Optimal bound reached",'
+        '{"approach_type":"optimal","description":"Hash set","bottleneck":"Reading input array is Omega(n)",'
         '"mental_leap":"Single pass seen set","algorithm_steps":["Insert into set"],'
-        '"python_code":"def f(a): return len(a)!=len(set(a))","cpp_code":"bool f(){return true;}","rust_code":"",'
+        '"python_code":"def f(a):\\n    seen = set()\\n    for x in a:\\n        if x in seen:\\n            return True\\n        seen.add(x)\\n    return False",'
+        '"cpp_code":"bool f(const vector<int>& a) {\\n    unordered_set<int> s;\\n    for (int x : a) {\\n        if (s.count(x)) return true;\\n        s.insert(x);\\n    }\\n    return false;\\n}","rust_code":"",'
         '"time_complexity":"O(n)","space_complexity":"O(n)","correctness_notes":"Exact","trade_offs":"Uses O(n) memory"}],'
         '"complexity":{"time_complexity":"O(n)","space_complexity":"O(n)","bottlenecks":[],'
         '"constraint_compatibility":"Fits easily","trade_offs":"Space vs time","optimization_opportunities":[]},'
@@ -352,8 +353,16 @@ def test_orchestration_v2_persistence_caching_and_pattern_idempotency():
 
 def test_provider_manager_429_cooldown_fast_tier_and_byok_override():
     from app.providers.base import LLMProvider, parse_retry_after
-    from app.providers.manager import ProviderSlot
+    from app.providers.manager import ProviderSlot, _infer_tier
     from app.providers.openai_compat import OpenAICompatibleProvider
+
+    # Verify 'mini' token does NOT falsely match inside 'gemini-2.5-flash'
+    assert _infer_tier("gemini-2.5-flash") == "heavy"
+    assert _infer_tier("gemini-2.5-flash-lite") == "fast"
+    assert _infer_tier("gemini-flash-lite-latest") == "fast"
+    assert _infer_tier("gpt-4o-mini") == "fast"
+    assert _infer_tier("llama-3.3-70b-versatile") == "heavy"
+    assert _infer_tier("llama-3.1-8b-instant") == "fast"
 
     assert parse_retry_after({"retry-after": "17"}) == 17.0
     assert parse_retry_after({"retry-after": "0"}) is None
@@ -469,9 +478,9 @@ def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
                         "bottleneck": "Misses online merges",
                         "mental_leap": "Offline divide and conquer",
                         "algorithm_steps": ["Build"],
-                        "python_code": "def solve_optimized(n):\n    ans = 0\n    for i in range(n):\n        ans += i\n    return ans",
-                        "cpp_code": "int opt(int n){return n;}",
-                        "rust_code": "fn opt(n:i32)->i32{n}",
+                        "python_code": "def solve_optimized(n):\n    ans = 0\n    for i in range(n):\n        if i % 2 == 0:\n            ans += i\n    return ans",
+                        "cpp_code": "int opt(int n){\n    int ans = 0;\n    for (int i = 0; i < n; ++i) {\n        if (i % 2 == 0) ans += i;\n    }\n    return ans;\n}",
+                        "rust_code": "fn opt(n: i32) -> i32 {\n    let mut ans = 0;\n    for i in 0..n {\n        if i % 2 == 0 { ans += i; }\n    }\n    ans\n}",
                         "time_complexity": r"O(n \log n)",
                         "space_complexity": "O(n)",
                         "correctness_notes": "Exact",
@@ -484,8 +493,8 @@ def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
                         "mental_leap": "Offline range queries + DSU connectivity => segment tree divide and conquer",
                         "algorithm_steps": ["Split mid", "Rollback DSU"],
                         "python_code": opt_py,
-                        "cpp_code": "int best(int n){return n;}",
-                        "rust_code": "fn best(n:i32)->i32{n}",
+                        "cpp_code": "#include <vector>\nusing namespace std;\nint best(int n) {\n    vector<int> p(n);\n    for (int i = 0; i < n; ++i) p[i] = i;\n    return (int)p.size();\n}",
+                        "rust_code": "fn best(n: usize) -> usize {\n    let mut p: Vec<usize> = (0..n).collect();\n    for i in 0..n { p[i] = i; }\n    p.len()\n}",
                         "time_complexity": r"O(n \log^2 n)",
                         "space_complexity": "O(n)",
                         "correctness_notes": "Exact invariant",
@@ -512,6 +521,7 @@ def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
         )
 
     stub_py = "def solve_optimal(n, a):\n    # Placeholder for full CDQ + DSU implementation\n    return solve_optimized(n, a)"
+    scaffold_py = "import sys\n\nclass OptimalMooclearReactor:\n    def __init__(self):\n        pass\n\ndef solve():\n    print(\"Optimal Solution Framework Ready\")\n\nif __name__ == '__main__':\n    solve()"
     real_py = (
         "def solve_optimal(n, a):\n"
         "    parent = list(range(n))\n"
@@ -519,12 +529,34 @@ def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
         "        while parent[x] != x:\n"
         "            x = parent[x]\n"
         "        return x\n"
-        "    return sum(find(i) for i in range(n))"
+        "    ans = 0\n"
+        "    for i in range(n):\n"
+        "        if find(i) == i:\n"
+        "            ans += 1\n"
+        "    return ans"
+    )
+    repaired_approach_json = json.dumps(
+        {
+            "approach_type": "optimal",
+            "description": "CDQ + Rollback DSU",
+            "bottleneck": "Segment tree DSU takes O(n log^2 n)",
+            "mental_leap": "Offline query lifetimes over segment tree => rollback DSU",
+            "algorithm_steps": ["Build interval tree", "DFS with rollback DSU"],
+            "python_code": real_py,
+            "cpp_code": "#include <vector>\nusing namespace std;\nint best(int n) {\n    vector<int> p(n);\n    for (int i = 0; i < n; ++i) p[i] = i;\n    return (int)p.size();\n}",
+            "rust_code": "fn best(n: usize) -> usize {\n    let mut p: Vec<usize> = (0..n).collect();\n    for i in 0..n { p[i] = i; }\n    p.len()\n}",
+            "time_complexity": r"O(n \log^2 n)",
+            "space_complexity": "O(n)",
+            "correctness_notes": "Exact invariant",
+            "trade_offs": "Tightest known bound",
+        }
     )
 
     bad_stage2 = Stage2SynthesisOutput.model_validate_json(_make_stage2_payload(stub_py))
-    issues = find_placeholder_issues(bad_stage2)
-    assert any("optimal.python" in issue for issue in issues)
+    assert any("optimal.python" in issue for issue in find_placeholder_issues(bad_stage2))
+
+    scaffold_stage2 = Stage2SynthesisOutput.model_validate_json(_make_stage2_payload(scaffold_py))
+    assert any("optimal.python" in issue for issue in find_placeholder_issues(scaffold_stage2))
 
     stage1 = Stage1StrategyOutput.model_validate(
         {
@@ -552,8 +584,8 @@ def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
     pm = MagicMock(spec=ProviderManager)
     pm.generate_with_fallback = AsyncMock(
         side_effect=[
-            LLMResponse(content=_make_stage2_payload(stub_py), model="m1", provider="groq", input_tokens=50, output_tokens=100),
-            LLMResponse(content=_make_stage2_payload(real_py), model="m1", provider="groq", input_tokens=70, output_tokens=300),
+            LLMResponse(content=_make_stage2_payload(scaffold_py), model="m1", provider="gemini", input_tokens=50, output_tokens=100),
+            LLMResponse(content=repaired_approach_json, model="m1", provider="gemini", input_tokens=70, output_tokens=300),
         ]
     )
     pipeline = ConsolidatedPipeline(pm)
@@ -569,7 +601,9 @@ def test_consolidated_stage2_rejects_placeholders_retries_and_cleans_latex():
     )
     assert pm.generate_with_fallback.await_count == 2
     assert pm.generate_with_fallback.call_args_list[0].kwargs["max_tokens"] == 8192
+    assert pm.generate_with_fallback.call_args_list[1].kwargs["max_tokens"] == 4096
     assert find_placeholder_issues(res) == []
     assert res.complexity.time_complexity == "O(n log^2 n)"
     assert res.approaches[2].time_complexity == "O(n log^2 n)"
+    assert "find(i)" in res.approaches[2].python_code
     assert ctx.usage_by_agent["consolidated_synthesis"]["output_tokens"] == 400
