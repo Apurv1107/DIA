@@ -99,3 +99,109 @@ def test_live_graph_visual_simulation_and_caching():
     r2 = client.post(f"/api/v1/problems/{prob_id}/visualize", json={}, headers=headers)
     assert r2.status_code == 200, r2.text
     assert r2.json()["cached"] is True
+
+
+def test_infer_preferred_visualizer_type_and_misclassified_graph_retry():
+    import asyncio
+    import json
+    from unittest.mock import AsyncMock, MagicMock
+    from app.agents.visual_trace_generator import (
+        VisualTraceGenerator,
+        infer_preferred_visualizer_type,
+    )
+    from app.agents.audio_explainer import AudioExplainerGenerator
+    from app.providers.base import LLMResponse
+
+    # 1. Codeforces 2205F case: primary_pattern="Divide and Conquer", tags include dsu + graphs
+    assert (
+        infer_preferred_visualizer_type(
+            tags=["data structures", "divide and conquer", "dsu", "graphs"],
+            primary_pattern="Divide and Conquer",
+        )
+        == "graph"
+    )
+    assert infer_preferred_visualizer_type(tags=["trees", "dfs"]) == "tree"
+    assert infer_preferred_visualizer_type(tags=["dp", "matrix"]) == "dp_grid"
+    # Word-boundary guard: 'most' should not match 'mst'
+    assert infer_preferred_visualizer_type(tags=["greedy"], primary_pattern="Most frequent elements") is None
+
+    # 2. VisualTraceGenerator retries once if LLM ignores graph requirement and emits array
+    bad_array_json = json.dumps(
+        {
+            "visualizer_type": "array",
+            "pattern_name": "Divide and Conquer",
+            "input_summary": "a = [4, 1, 3, 2, 4]",
+            "array_elements": ["4", "1", "3", "2", "4"],
+            "steps": [
+                {"step": 0, "title": "Init", "narration": "Array start", "highlight_indices": [0]},
+                {"step": 1, "title": "Done", "narration": "Array end", "highlight_indices": [4]},
+            ],
+        }
+    )
+    good_graph_json = json.dumps(
+        {
+            "visualizer_type": "graph",
+            "pattern_name": "Divide and Conquer + DSU",
+            "input_summary": "nodes=4, edges=[(0,1),(1,2),(2,3)]",
+            "nodes": [{"id": "0", "label": "0"}, {"id": "1", "label": "1"}, {"id": "2", "label": "2"}, {"id": "3", "label": "3"}],
+            "edges": [{"source": "0", "target": "1"}, {"source": "1", "target": "2"}, {"source": "2", "target": "3"}],
+            "steps": [
+                {"step": 0, "title": "Init DSU", "narration": "Each vertex is its own component", "node_states": {"0": "current"}},
+                {"step": 1, "title": "Union Edge", "narration": "Merge edge (0,1) across components", "node_states": {"0": "visited", "1": "optimal"}, "active_edges": ["0->1"]},
+            ],
+        }
+    )
+
+    pm = MagicMock()
+    pm.generate_with_fallback = AsyncMock(
+        side_effect=[
+            LLMResponse(content=bad_array_json, model="m1", provider="groq"),
+            LLMResponse(content=good_graph_json, model="m1", provider="groq"),
+        ]
+    )
+    gen = VisualTraceGenerator(pm)
+    trace = asyncio.run(
+        gen.generate_trace(
+            problem_title="2205F - Mooclear Reactor 3",
+            problem_description="Topics: data structures, divide and conquer, dsu, graphs",
+            primary_pattern="Divide and Conquer",
+            tags=["data structures", "divide and conquer", "dsu", "graphs"],
+        )
+    )
+    assert pm.generate_with_fallback.await_count == 2
+    assert trace["visualizer_type"] == "graph"
+    assert len(trace["nodes"]) == 4
+
+    # 3. AudioExplainerGenerator enforces Graph/DSU domain alignment in prompt and stores visualizer_type
+    audio_json = json.dumps(
+        {
+            "headline": "Mooclear Reactor 3 with Graph DSU",
+            "key_takeaway": "Divide and conquer over time paired with rollback DSU tracks connected components.",
+            "turns": [
+                {"speaker": "Alex", "text": "How do edges join components across intervals?", "step_index": 0},
+                {"speaker": "Maya", "text": "We union vertices on edges and undo rollbacks when leaving a segment.", "step_index": 0},
+                {"speaker": "Alex", "text": "So divide and conquer splits edge lifetimes over the recursion tree?", "step_index": 1},
+                {"speaker": "Maya", "text": "Exactly. Each component state rolls back cleanly as recursion unwinds.", "step_index": 1},
+            ],
+        }
+    )
+    pm_audio = MagicMock()
+    pm_audio.generate_with_fallback = AsyncMock(
+        return_value=LLMResponse(content=audio_json, model="m-fast", provider="gemini")
+    )
+    agen = AudioExplainerGenerator(pm_audio)
+    audio = asyncio.run(
+        agen.generate_explainer(
+            problem_title="2205F - Mooclear Reactor 3",
+            problem_description="Topics: data structures, divide and conquer, dsu, graphs",
+            primary_pattern="Divide and Conquer",
+            visual_steps=trace["steps"],
+            synthesize_audio=False,
+            tags=["data structures", "divide and conquer", "dsu", "graphs"],
+            visualizer_type="graph",
+            data_structures=["Disjoint Set Union (DSU)"],
+        )
+    )
+    sent_prompt = pm_audio.generate_with_fallback.call_args.kwargs["prompt"]
+    assert "DOMAIN ALIGNMENT (CRITICAL): This is a Graph / DSU problem." in sent_prompt
+    assert audio["visualizer_type"] == "graph"
